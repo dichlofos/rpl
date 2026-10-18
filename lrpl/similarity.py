@@ -1,6 +1,8 @@
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import timezone
+from itertools import pairwise
+from math import isfinite
 
 from .metadata import PhotoMetadata
 
@@ -62,6 +64,7 @@ def _matches(
     window_seconds,
     difference_hash_distance,
     perceptual_hash_distance,
+    rapid_seconds,
 ):
     if photo.content_sha256 == representative.content_sha256:
         return True
@@ -73,6 +76,8 @@ def _matches(
         return False
     if abs(photo_time - representative_time) > window_seconds:
         return False
+    if rapid_seconds > 0 and abs(photo_time - representative_time) <= rapid_seconds:
+        return True
     if not _aspect_ratios_match(photo, representative):
         return False
     difference_distance = hamming_distance(photo.difference_hash, representative.difference_hash)
@@ -89,12 +94,16 @@ def group_similar_photos(
     window_seconds=60,
     difference_hash_distance=24,
     perceptual_hash_distance=10,
+    rapid_seconds=3,
 ):
     """Build conservative stacks by comparing with a fixed representative.
 
     Comparing against the representative rather than joining every matching pair
     prevents a weak A-B-C similarity chain from merging unrelated A and C.
     """
+    if not isfinite(rapid_seconds) or rapid_seconds < 0:
+        raise ValueError("Порог быстрых кадров должен быть неотрицательным.")
+    window_seconds = max(window_seconds, rapid_seconds)
     ordered = sorted(
         photos,
         key=lambda photo: (
@@ -132,6 +141,7 @@ def group_similar_photos(
                     window_seconds,
                     difference_hash_distance,
                     perceptual_hash_distance,
+                    rapid_seconds,
                 )
             ),
             None,
@@ -183,3 +193,21 @@ def group_temporal_episodes(photos, *, gap_seconds=10):
         )
     )
     return episodes
+
+
+def shooting_intervals(photos):
+    """Count adjacent capture-time gaps by camera, without interpreting intent."""
+    cameras = defaultdict(list)
+    for photo in photos:
+        if photo.captured_at is not None:
+            cameras[photo.camera].append(_timestamp(photo.captured_at))
+    result = {}
+    for camera, timestamps in sorted(cameras.items()):
+        times = sorted(timestamps)
+        counts = [0] * 6
+        for left, right in pairwise(times):
+            gap = right - left
+            bucket = next((i for i, bound in enumerate((1, 3, 5, 10, 30)) if gap <= bound), 5)
+            counts[bucket] += 1
+        result[camera] = counts
+    return result

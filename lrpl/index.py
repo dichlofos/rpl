@@ -18,7 +18,7 @@ from .metadata import (
     read_photo_clock,
 )
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 ANALYSIS_VERSION = f"{DIFFERENCE_HASH_VERSION}|{PERCEPTUAL_HASH_VERSION}|{SHARPNESS_VERSION}"
 
 
@@ -151,6 +151,14 @@ class LocalIndex:
                         PRIMARY KEY(stack_id, photo_id)
                     );
                     PRAGMA user_version = 3;
+                    """
+                )
+                version = 3
+            if version == 3:
+                self.connection.executescript(
+                    """
+                    ALTER TABLE batches ADD COLUMN similarity_settings_json TEXT NOT NULL DEFAULT '{}';
+                    PRAGMA user_version = 4;
                     """
                 )
 
@@ -435,9 +443,14 @@ class LocalIndex:
                 progress(position, total, photo.relative_path)
         return analyzed, failures
 
-    def save_similarity(self, batch_id, photo_ids, stacks):
+    def save_similarity(self, batch_id, photo_ids, stacks, *, settings=None):
         stack_ids = []
         with self.lock, self.connection:
+            if settings is not None:
+                self.connection.execute(
+                    "UPDATE batches SET similarity_settings_json=? WHERE id=?",
+                    (json.dumps(settings), batch_id),
+                )
             self.connection.execute(
                 "UPDATE batch_photos SET filter_status='unreviewed' WHERE batch_id=?",
                 (batch_id,),
@@ -524,6 +537,13 @@ class LocalIndex:
                     statuses,
                 )
         return stack_ids
+
+    def similarity_settings(self, batch_id):
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT similarity_settings_json FROM batches WHERE id=?", (batch_id,)
+            ).fetchone()
+            return json.loads(row[0]) if row else {}
 
     def similarity_stacks(self, batch_id):
         with self.lock:

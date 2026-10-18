@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+
+const source = readFileSync(new URL("../../lrpl/results_map.py", import.meta.url), "utf8")
+  .split('r"""')[1].split('"""')[0];
+const handlers = {};
+const toggles = [];
+let mounts = 0;
+let stored = JSON.stringify({ path: "/", stack: "group", top: 80, y: 900 });
+const scrolls = [];
+const details = {
+  open: false,
+  dataset: { similarity: "stack-group" },
+  addEventListener: (name, callback) => toggles.push(callback),
+  querySelector: () => ({ append: () => mounts++ }),
+};
+const row = { dataset: { stackId: "group" }, getBoundingClientRect: () => ({ top: 400 }) };
+const document = {
+  querySelectorAll: selector => selector.startsWith("details") ? [details] : [row],
+  querySelector: () => null, // Exercise review even if Leaflet is unavailable.
+  getElementById: () => ({ content: { cloneNode: () => ({}) } }),
+  addEventListener: (name, callback) => handlers[name] = callback,
+  createElement: () => ({}),
+};
+vm.runInNewContext(source, {
+  document, URL, URLSearchParams,
+  location: { pathname: "/", search: "?page=2" },
+  window: { scrollY: 200, requestAnimationFrame: cb => cb(), scrollTo: (x, y) => scrolls.push(y) },
+  sessionStorage: {
+    getItem: () => stored,
+    removeItem: () => stored = null,
+    setItem: (key, value) => stored = value,
+  },
+});
+assert.deepEqual(scrolls, [520]); // Restore relative to the surviving representative.
+assert.equal(mounts, 0);
+toggles[0]();
+assert.equal(mounts, 0);
+details.open = true;
+toggles[0]();
+toggles[0]();
+assert.equal(mounts, 1);
+let input;
+handlers.submit({ target: {
+  action: "http://127.0.0.1:8123/choose-similar",
+  elements: { stack_id: { value: "group" } },
+  closest: () => row,
+  append: value => input = value,
+} });
+assert.equal(input.name, "return_page");
+assert.equal(input.value, "2");
+assert.deepEqual(JSON.parse(stored), { path: "/", y: 200, stack: "group", top: 400 });
+console.log("LRPL review: lazy stacks, page and scroll restoration passed.");

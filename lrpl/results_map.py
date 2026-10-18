@@ -1,5 +1,45 @@
 RESULTS_MAP_JS = r"""
 (() => {
+  // Mount a stack only when requested; one shared template per stack keeps
+  // large batches from duplicating every thumbnail for every member row.
+  document.querySelectorAll("details[data-similarity]").forEach(details => {
+    details.addEventListener("toggle", () => {
+      if (!details.open || details.dataset.loaded) return;
+      const template = document.getElementById(details.dataset.similarity);
+      details.querySelector(".inline-stack").append(template.content.cloneNode(true));
+      details.dataset.loaded = "true";
+    });
+  });
+  const storageKey = "lrpl-similarity-return";
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+    sessionStorage.removeItem(storageKey);
+    if (saved && saved.path === location.pathname) {
+      window.requestAnimationFrame(() => {
+        const anchor = [...document.querySelectorAll("[data-stack-id]")]
+          .find(row => row.dataset.stackId === saved.stack);
+        const y = anchor ? window.scrollY + anchor.getBoundingClientRect().top - saved.top : saved.y;
+        window.scrollTo(0, y);
+      });
+    }
+  } catch (_) { /* Storage may be disabled in the browser. */ }
+  document.addEventListener("submit", event => {
+    const form = event.target;
+    if (!["/choose-similar", "/keep-similar"].includes(new URL(form.action).pathname)) return;
+    const page = new URLSearchParams(location.search).get("page") || "1";
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = "return_page";
+    input.value = page;
+    form.append(input);
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify({
+        path: location.pathname, y: window.scrollY,
+        stack: form.elements.stack_id.value,
+        top: form.closest(".similarity-row").getBoundingClientRect().top,
+      }));
+    } catch (_) { /* Selection still works without browser storage. */ }
+  });
   const dialog = document.querySelector("#photo-preview-dialog");
   if (dialog) {
     const image = dialog.querySelector("img");

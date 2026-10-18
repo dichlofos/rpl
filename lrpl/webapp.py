@@ -19,7 +19,7 @@ from .center import CenterClient, CenterError
 from .index import LocalIndex
 from .logging_setup import product_event, setup_logging
 from .results_map import RESULTS_MAP_JS
-from .similarity import group_similar_photos, group_temporal_episodes
+from .similarity import group_similar_photos, group_temporal_episodes, shooting_intervals
 
 MAX_FORM_SIZE = 1024 * 1024
 RESULTS_PER_PAGE = 500
@@ -126,6 +126,7 @@ class AppState:
         self.calendar_days = {}
         self.similarity_stacks = []
         self.similarity_job = {"status": "idle", "current": 0, "total": 0, "message": ""}
+        self.rapid_seconds = 3
         self.error = ""
         self.csrf_token = secrets.token_urlsafe(32)
         self.lock = threading.RLock()
@@ -339,7 +340,10 @@ class AppState:
             for item in enriched:
                 item["filter_status"] = statuses.get(item["id"], "unreviewed")
             self.similarity_stacks = self.index.similarity_stacks(batch_id)
-            if self.similarity_stacks:
+            settings = self.index.similarity_settings(batch_id)
+            if settings:
+                self.rapid_seconds = settings.get("rapid_seconds", 3)
+            if self.similarity_stacks or settings:
                 self.similarity_job = {
                     "status": "complete",
                     "current": len(self.photos),
@@ -395,12 +399,15 @@ class AppState:
             if item["id"] in keys:
                 item["photo_key"] = keys[item["id"]]
 
-    def start_similarity_analysis(self):
+    def start_similarity_analysis(self, rapid_seconds=3):
+        if not 0 <= rapid_seconds <= 3600:
+            raise ValueError("Порог быстрых кадров должен быть от 0 до 3600 секунд.")
         if self.index is None or self.batch_id is None:
             raise ValueError("Сначала выполните калибровку и привязку фотографий.")
         with self.lock:
             if self.similarity_job["status"] == "running":
                 return
+            self.rapid_seconds = rapid_seconds
             self.similarity_job = {
                 "status": "running",
                 "current": 0,
@@ -414,12 +421,15 @@ class AppState:
                 self.selected_report_id,
                 dict(self.offsets),
                 self.results,
+                rapid_seconds,
             ),
             daemon=True,
         )
         thread.start()
 
-    def _analyze_similarity(self, batch_id=None, report_id=None, offsets=None, results=None):
+    def _analyze_similarity(
+        self, batch_id=None, report_id=None, offsets=None, results=None, rapid_seconds=3
+    ):
         batch_id = batch_id or self.batch_id
         report_id = report_id or self.selected_report_id
         offsets = offsets or self.offsets
@@ -457,7 +467,7 @@ class AppState:
                 )
             episodes = group_temporal_episodes(
                 [item for item in metadata if item.path not in exact_paths],
-                gap_seconds=SIMILARITY_EPISODE_GAP_SECONDS,
+                gap_seconds=max(SIMILARITY_EPISODE_GAP_SECONDS, rapid_seconds),
             )
             for episode in episodes:
                 if len(episode.photos) < 2:
@@ -467,6 +477,7 @@ class AppState:
                     window_seconds=max(episode.duration_seconds, SIMILARITY_EPISODE_GAP_SECONDS),
                     difference_hash_distance=SIMILARITY_DIFFERENCE_HASH_DISTANCE,
                     perceptual_hash_distance=SIMILARITY_PERCEPTUAL_HASH_DISTANCE,
+                    rapid_seconds=rapid_seconds,
                 )
                 for stack in stacks:
                     if len(stack.photos) < 2:
@@ -479,7 +490,9 @@ class AppState:
                         }
                     )
             analyzed_ids = [photo_id_by_path[item.path] for item in metadata]
-            self.index.save_similarity(batch_id, analyzed_ids, stack_data)
+            self.index.save_similarity(
+                batch_id, analyzed_ids, stack_data, settings={"rapid_seconds": rapid_seconds}
+            )
             stacks = self.index.similarity_stacks(batch_id)
             statuses = self.index.filter_statuses(batch_id)
             with self.lock:
@@ -615,7 +628,7 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script src="/assets/results-map.js?v=preview-1"></script>'
+        '<script src="/assets/results-map.js?v=inline-stacks-1"></script>'
         if state.results
         else ""
     )
@@ -634,7 +647,8 @@ th,td{{padding:7px;border-bottom:1px solid #e2e5e9;text-align:left;vertical-alig
 .matched{{color:#176b34}}.ambiguous{{color:#8a5900}}.unmatched,.invalid{{color:#9b1c1c}}
 code{{font-size:13px}}.summary span{{display:inline-block;margin-right:18px}}
 .results-layout{{display:grid;grid-template-columns:minmax(520px,.9fr) minmax(340px,1.1fr);grid-template-areas:"table map";gap:18px;align-items:start}}
-.results-table{{grid-area:table;min-width:0;overflow-x:auto}}.result-row{{height:220px}}
+.results-table{{grid-area:table;min-width:0;overflow-x:auto}}
+.results-table table{{table-layout:fixed;min-width:520px}}.result-row{{height:220px}}
 .result-row{{cursor:pointer}}.result-row.selected-photo td{{background:#e5f0ff}}
 .day-form{{display:grid;grid-template-columns:64px auto;gap:4px;align-items:start;margin:0}}
 .day-form input,.day-form button{{margin:0;padding:2px 6px}}
@@ -656,6 +670,8 @@ body.preview-open{{overflow:hidden}}
 .map-panel{{grid-area:map;position:sticky;top:12px;height:calc(100vh - 24px);min-height:420px}}
 #results-map{{height:100%;border:1px solid #cfd4da;border-radius:8px;background:#e8ebee}}
 #results-map-message{{position:absolute;z-index:500;top:12px;left:50%;transform:translateX(-50%);padding:8px 12px;background:#fff;border-radius:6px;box-shadow:0 1px 5px #0004;text-align:center}}
+.inline-stack{{max-width:100%;overflow:hidden}}
+summary{{cursor:pointer;color:#1455a8;padding:6px 0}}
 .stacks{{display:grid;gap:18px}}.stack{{border:1px solid #d9dde3;border-radius:8px;padding:14px}}
 .members{{display:flex;gap:12px;overflow-x:auto;padding:8px 0}}.member{{min-width:230px;max-width:230px}}
 .member img{{display:block;width:230px;height:170px;object-fit:contain;background:#17191c;border-radius:6px}}
@@ -733,6 +749,22 @@ def similarity_panel(state):
     if not state.results:
         return ""
     job = state.similarity_job
+    settings = f"""<label>Порог быстрых кадров одной камеры, секунд
+<input type="number" name="rapid_seconds" min="0" max="3600" step="0.1" value="{state.rapid_seconds}" required></label>
+<p class="muted">Кадры в пределах этого интервала предлагаются для совместного отбора независимо от визуального сходства. 3 секунды — начальное значение; 0 отключает правило. При изменении порога пересчитайте анализ.</p>"""
+    intervals = shooting_intervals(state.photos)
+    statistics = (
+        '<details><summary>Интервалы между кадрами по камерам</summary><p class="muted">Соседние кадры по времени EXIF, включая копии. Короткий интервал сам по себе не означает дубль.</p><table><thead><tr><th>Камера</th><th>≤1 с</th><th>1–3 с</th><th>3–5 с</th><th>5–10 с</th><th>10–30 с</th><th>более 30 с</th></tr></thead><tbody>'
+        + "".join(
+            "<tr><td>"
+            + esc(camera)
+            + "</td>"
+            + "".join(f"<td>{count}</td>" for count in counts)
+            + "</tr>"
+            for camera, counts in intervals.items()
+        )
+        + "</tbody></table></details>"
+    )
     if job["status"] == "running":
         total = job["total"] or 1
         percent = round(job["current"] * 100 / total)
@@ -744,14 +776,24 @@ def similarity_panel(state):
         message = f'<p class="error">{esc(job["message"])}</p>' if job["status"] == "error" else ""
         return f"""<section class="card" id="similarity"><h2>4. Похожие кадры</h2>{message}
 <p>Полный локальный анализ вычислит SHA-256, визуальные отпечатки и относительную резкость. Оригиналы не загружаются.</p>
-<form method="post" action="/analyze-similarity">{csrf(state)}
-<button type="submit">Найти похожие кадры</button></form></section>"""
+<form method="post" action="/analyze-similarity">{csrf(state)}{settings}
+<button type="submit">Найти похожие кадры</button></form>{statistics}</section>"""
 
     pending = sum(stack["decision"] == "pending" for stack in state.similarity_stacks)
     selected = sum(item.get("filter_status") == "selected" for item in state.results)
     rejected = sum(item.get("filter_status") == "rejected" for item in state.results)
+    empty = "<p>Похожих групп не найдено: все проанализированные кадры оставлены.</p>"
+    return f"""<section class="card" id="similarity"><h2>4. Похожие кадры</h2>
+<p>{esc(job["message"])} Требуют решения: {pending}; оставлено: {selected}; отклонено: {rejected}.</p>
+<form method="post" action="/analyze-similarity">{csrf(state)}{settings}
+<button type="submit">Пересчитать анализ</button></form>{statistics}
+<p>Сравнивайте и выбирайте кадры прямо в таблице выше, раскрывая «ещё N похожих».</p>
+{empty if not state.similarity_stacks else ""}</section>"""
+
+
+def similarity_cards(state, stacks):
     cards = []
-    for stack in state.similarity_stacks:
+    for stack in stacks:
         members = []
         sharpest = max((item["sharpness"] or 0 for item in stack["members"]), default=0)
         for member in stack["members"]:
@@ -766,7 +808,7 @@ def similarity_panel(state):
                 "rejected": "отклонён",
             }.get(status, status)
             members.append(
-                f"""<div class="member"><a href="/preview/{esc(member["id"])}" target="_blank" rel="noreferrer"><img src="/thumbnail/{esc(member["id"])}" alt="{esc(member["relative_path"])}"></a>
+                f"""<div class="member"><a href="/preview/{esc(member["id"])}" data-photo-preview data-filename="{esc(member["relative_path"])}" target="_blank" rel="noreferrer"><img src="/thumbnail/{esc(member["id"])}" alt="{esc(member["relative_path"])}" loading="lazy" decoding="async"></a>
 <code>{esc(member["relative_path"])}</code><small>резкость: {relative}%{badge} · {esc(status_label)}</small>
 <form method="post" action="/choose-similar">{csrf(state)}
 <input type="hidden" name="stack_id" value="{esc(stack["id"])}">
@@ -785,12 +827,21 @@ def similarity_panel(state):
 <input type="hidden" name="stack_id" value="{esc(stack["id"])}">
 <button type="submit">Оставить все</button></form></div>"""
         )
-    empty = "<p>Похожих групп не найдено: все проанализированные кадры оставлены.</p>"
-    return f"""<section class="card" id="similarity"><h2>4. Похожие кадры</h2>
-<p>{esc(job["message"])} Требуют решения: {pending}; оставлено: {selected}; отклонено: {rejected}.</p>
-<form method="post" action="/analyze-similarity">{csrf(state)}
-<button type="submit">Пересчитать анализ</button></form>
-<div class="stacks">{"".join(cards) if cards else empty}</div></section>"""
+    return "".join(cards)
+
+
+def review_results(state):
+    stacks_by_photo = {
+        member["id"]: stack for stack in state.similarity_stacks for member in stack["members"]
+    }
+    table_results = [
+        item
+        for item in state.results
+        if item["id"] not in stacks_by_photo
+        or stacks_by_photo[item["id"]]["decision"] != "chosen"
+        or stacks_by_photo[item["id"]]["chosen"] == item["id"]
+    ]
+    return table_results, stacks_by_photo
 
 
 def results_table(state, result_page=1):
@@ -813,12 +864,41 @@ def results_table(state, result_page=1):
     days = " · ".join(day_summaries)
     unassigned = sum(item["logical_day"] is None for item in state.results)
     confirmed = sum(item["day_confirmed"] for item in state.results)
-    total_pages = max(1, (len(state.results) + RESULTS_PER_PAGE - 1) // RESULTS_PER_PAGE)
+    table_results, stacks_by_photo = review_results(state)
+    total_pages = max(1, (len(table_results) + RESULTS_PER_PAGE - 1) // RESULTS_PER_PAGE)
     result_page = min(max(result_page, 1), total_pages)
     start = (result_page - 1) * RESULTS_PER_PAGE
-    visible_results = state.results[start : start + RESULTS_PER_PAGE]
+    visible_results = table_results[start : start + RESULTS_PER_PAGE]
+    collapsed = len(state.results) - len(table_results)
+    collapsed_summary = (
+        f'<p class="muted">В таблице: {len(table_results)}; свёрнуто альтернатив: {collapsed}. '
+        "Они доступны через «ещё N похожих».</p>"
+        if collapsed
+        else ""
+    )
+    templates = {}
     rows = []
     for item in visible_results:
+        stack = stacks_by_photo.get(item["id"])
+        if stack:
+            stack_id = stack["id"]
+            if stack_id not in templates:
+                templates[stack_id] = (
+                    f'<template id="stack-{esc(stack_id)}">'
+                    + similarity_cards(state, [stack])
+                    + "</template>"
+                )
+            similarity = (
+                f'<details data-similarity="stack-{esc(stack_id)}">'
+                f"<summary>ещё {len(stack['members']) - 1} похожих</summary>"
+                '<div class="inline-stack"></div></details>'
+            )
+        else:
+            similarity = (
+                '<small class="muted">'
+                + ("похожих нет" if item.get("filter_status") == "selected" else "не проверено")
+                + "</small>"
+            )
         position = item.get("position") or {}
         local_time = format_local_time(item.get("normalized_at"), state.local_time_offset_seconds)
         if position:
@@ -877,6 +957,7 @@ def results_table(state, result_page=1):
             f"<div>{coordinate_cell}</div>"
             f'<div class="day-control"><small>День</small>{day_form}</div>'
             f"</div></td></tr>"
+            f'<tr class="similarity-row" data-stack-id="{esc(stack["id"]) if stack else ""}"><td colspan="2">{similarity}</td></tr>'
         )
     navigation = ""
     if total_pages > 1:
@@ -890,10 +971,10 @@ def results_table(state, result_page=1):
     return f"""<section class="card" id="days"><h2>3. Логические дни и результат</h2>
 <p class="summary">{summary}</p><p>{esc(days) or "Нет предложенных дней"} · без дня: {unassigned} · подтверждено: {confirmed}</p>
 <form method="post" action="/confirm-days">{csrf(state)}<button type="submit">Подтвердить все предложенные дни</button></form>
-<div class="results-layout"><aside class="map-panel"><div id="results-map"></div>
+{collapsed_summary}<div class="results-layout"><aside class="map-panel"><div id="results-map"></div>
 <div id="results-map-message">Определяем видимые фотографии…</div></aside>
 <div class="results-table">{navigation}<table><thead><tr><th>Фото</th><th>Сведения и день</th></tr></thead>
-<tbody>{"".join(rows)}</tbody></table>{navigation}</div></div></section>"""
+<tbody>{"".join(rows)}</tbody></table>{"".join(templates.values())}{navigation}</div></div></section>"""
 
 
 def handler_class(state, logger, events_path):
@@ -1002,6 +1083,12 @@ def handler_class(state, logger, events_path):
                 return
             path = urlparse(self.path).path
             location = "/"
+            if path in {"/choose-similar", "/keep-similar"}:
+                try:
+                    return_page = max(1, int(form.get("return_page", ["1"])[0]))
+                except ValueError:
+                    return_page = 1
+                location = f"/?page={return_page}"
             try:
                 if path == "/connect":
                     state.connect(form.get("center_url", [""])[0], form.get("token", [""])[0])
@@ -1019,9 +1106,7 @@ def handler_class(state, logger, events_path):
                     max_gap = int(form.get("max_gap_seconds", [""])[0])
                     if not 0 < max_gap <= 86400:
                         raise ValueError("Разрыв должен быть от 1 до 86400 секунд.")
-                    local_time_offset = parse_offset(
-                        form.get("local_time_offset", [""])[0]
-                    )
+                    local_time_offset = parse_offset(form.get("local_time_offset", [""])[0])
                     counts = state.match(offsets, max_gap, local_time_offset)
                     product_event(events_path, "photos_matched", **dict(counts))
                 elif path == "/set-day":
@@ -1040,7 +1125,7 @@ def handler_class(state, logger, events_path):
                     count = state.confirm_days()
                     product_event(events_path, "photo_days_confirmed", photos=count)
                 elif path == "/analyze-similarity":
-                    state.start_similarity_analysis()
+                    state.start_similarity_analysis(float(form.get("rapid_seconds", ["3"])[0]))
                     product_event(events_path, "similarity_analysis_started")
                 elif path == "/choose-similar":
                     stack_id = form.get("stack_id", [""])[0]
@@ -1059,6 +1144,18 @@ def handler_class(state, logger, events_path):
                 else:
                     self.send_error(404)
                     return
+                if path in {"/choose-similar", "/keep-similar"}:
+                    visible, by_photo = review_results(state)
+                    anchor = next(
+                        (
+                            i
+                            for i, item in enumerate(visible)
+                            if by_photo.get(item["id"], {}).get("id") == stack_id
+                        ),
+                        None,
+                    )
+                    if anchor is not None:
+                        location = f"/?page={anchor // RESULTS_PER_PAGE + 1}"
                 state.error = ""
             except (AttributeError, CenterError, KeyError, TypeError, ValueError) as exc:
                 state.error = str(exc)

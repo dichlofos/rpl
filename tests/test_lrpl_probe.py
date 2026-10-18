@@ -200,3 +200,43 @@ def test_interpolation_rejects_large_track_gap(tmp_path):
     timeline = read_gpx_timeline(path)
 
     assert interpolate_position(timeline, datetime(2026, 7, 18, 9, 30, tzinfo=timezone.utc)) is None
+
+
+def test_rapid_shots_threshold_is_configurable(tmp_path):
+    from dataclasses import replace
+    from datetime import timedelta
+
+    make_jpeg(tmp_path / "first.jpg")
+    first = read_photo(tmp_path / "first.jpg")
+    other = replace(
+        first,
+        path=tmp_path / "other.jpg",
+        content_sha256="different",
+        captured_at=first.captured_at + timedelta(seconds=3),
+        width=100,
+        height=160,
+        difference_hash="f" * len(first.difference_hash),
+        perceptual_hash="f" * len(first.perceptual_hash),
+    )
+    assert len(group_similar_photos([first, other], rapid_seconds=3)) == 1
+    assert len(group_similar_photos([first, other], rapid_seconds=2.9)) == 2
+    assert len(group_similar_photos([first, other], rapid_seconds=0)) == 2
+    assert len(group_similar_photos([first, replace(other, camera="Other")])) == 2
+    later = replace(other, captured_at=first.captured_at + timedelta(seconds=12))
+    assert len(group_similar_photos([first, later], rapid_seconds=12, window_seconds=5)) == 1
+
+
+def test_shooting_interval_statistics_keep_cameras_separate(tmp_path):
+    from dataclasses import replace
+    from datetime import timedelta
+
+    from lrpl.similarity import shooting_intervals
+
+    make_jpeg(tmp_path / "first.jpg")
+    first = read_photo(tmp_path / "first.jpg")
+    photos = [
+        replace(first, captured_at=first.captured_at + timedelta(seconds=n))
+        for n in (0, 1, 4, 9, 19, 49, 80)
+    ]
+    photos += [replace(first, camera="Other"), replace(first, captured_at=None)]
+    assert shooting_intervals(photos) == {"Test Camera": [1, 1, 1, 1, 1, 1], "Other": [0] * 6}

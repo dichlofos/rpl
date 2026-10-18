@@ -12,6 +12,7 @@ test-js:
 	$(JS) tests/js/track-simplify.test.mjs
 	$(JS) tests/js/track-elevation.test.mjs
 	$(JS) tests/js/track-geometry.test.mjs
+	$(JS) tests/js/lrpl-review.test.mjs
 
 check:
 	python manage.py check

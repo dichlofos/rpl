@@ -197,7 +197,7 @@ def test_state_suggests_offset_and_sends_normalized_utc(tmp_path):
     assert "18.07 12:05:00 +3" in rendered
     assert "12:05:00.000" not in rendered
     assert 'id="results-map"' in rendered
-    assert 'src="/assets/results-map.js?v=preview-1"' in rendered
+    assert 'src="/assets/results-map.js?v=inline-stacks-1"' in rendered
     assert 'data-latitude="50.00000000"' in rendered
     assert (
         'href="https://nakarte.me/#m=17/50.000000/80.000000&amp;l=O'
@@ -260,3 +260,53 @@ def test_thumbnail_is_small_jpeg(tmp_path):
         assert image.format == "JPEG"
         assert image.width <= 80
         assert image.height <= 80
+
+
+def test_inline_similarity_selection_and_keep_all(tmp_path, monkeypatch):
+    from lrpl.webapp import results_table, review_results
+
+    make_jpeg(tmp_path / "first.jpg", quality=95)
+    make_jpeg(tmp_path / "second.jpg", quality=55)
+    make_jpeg(tmp_path / "single.jpg", captured_at="2026:07:18 12:20:00")
+    with_index = LocalIndex(tmp_path / "state" / "lrpl.sqlite3")
+    photos, _ = with_index.scan(tmp_path)
+    state = AppState(tmp_path, photos, [], index=with_index)
+    state.client = FakeCenter()
+    state.reports = [{"id": "report-1", "name": "Trip", "track_count": 1}]
+    state.select_report("report-1")
+    state.match({"0": "-03:00"}, 900)
+    assert "не проверено" in results_table(state)
+
+    state._analyze_similarity()
+    stack = state.similarity_stacks[0]
+    rendered = results_table(state)
+    assert rendered.count('<template id="stack-') == 1
+    assert rendered.count("<summary>ещё 1 похожих</summary>") == 2
+    assert "похожих нет" in rendered
+    assert "data-photo-preview" in rendered
+    chosen = stack["members"][1]["id"]
+    state.decide_similarity(stack["id"], "chosen", chosen)
+    visible, _ = review_results(state)
+    assert len(visible) == 2
+    assert chosen in {item["id"] for item in visible}
+    assert results_table(state).count("data-photo-row ") == 2
+    # Alternatives remain available even when they would be on another page.
+    monkeypatch.setattr("lrpl.webapp.RESULTS_PER_PAGE", 1)
+    chosen_page = next(i for i, item in enumerate(visible, 1) if item["id"] == chosen)
+    assert results_table(state, chosen_page).count('class="member"') == 2
+
+    state._analyze_similarity(rapid_seconds=4.5)
+    state.match({"0": "-03:00"}, 900)
+    assert state.rapid_seconds == 4.5
+    assert state.similarity_stacks[0]["decision"] == "chosen"
+    state.decide_similarity(stack["id"], "keep_all")
+    assert len(review_results(state)[0]) == 3
+    assert all(photo["filter_status"] == "selected" for photo in state.client.batch["photos"])
+    with_index.close()
+
+
+@pytest.mark.parametrize("threshold", [-1, 3601, float("nan"), float("inf")])
+def test_similarity_threshold_validation(tmp_path, threshold):
+    state = AppState(tmp_path, [], [])
+    with pytest.raises(ValueError, match="Порог"):
+        state.start_similarity_analysis(threshold)

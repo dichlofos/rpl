@@ -28,6 +28,7 @@ def build_report(
     episode_gap_seconds=10,
     difference_hash_distance=24,
     perceptual_hash_distance=10,
+    rapid_seconds=3,
 ):
     photos, failures = scan_directory(directory)
     timelines = [read_gpx_timeline(path) for path in gpx_paths]
@@ -68,7 +69,7 @@ def build_report(
                 ],
             }
         )
-    episodes = group_temporal_episodes(photos, gap_seconds=episode_gap_seconds)
+    episodes = group_temporal_episodes(photos, gap_seconds=max(episode_gap_seconds, rapid_seconds))
     episode_reports = []
     for episode in episodes:
         if len(episode.photos) < 2:
@@ -78,6 +79,7 @@ def build_report(
             window_seconds=max(episode.duration_seconds, episode_gap_seconds),
             difference_hash_distance=difference_hash_distance,
             perceptual_hash_distance=perceptual_hash_distance,
+            rapid_seconds=rapid_seconds,
         )
         episode_reports.append(
             {
@@ -103,6 +105,7 @@ def build_report(
         "directory": str(Path(directory).resolve()),
         "analysis": {
             "episode_gap_seconds": episode_gap_seconds,
+            "rapid_seconds": rapid_seconds,
             "difference_hash": DIFFERENCE_HASH_VERSION,
             "difference_hash_distance": difference_hash_distance,
             "perceptual_hash": PERCEPTUAL_HASH_VERSION,
@@ -133,6 +136,7 @@ def create_parser():
         default=[],
         help=("GPX для временной калибровки; параметр можно повторять."),
     )
+    parser.add_argument("--rapid-seconds", type=float, default=3)
     parser.add_argument("--episode-gap-seconds", type=int, default=10)
     parser.add_argument("--difference-hash-distance", type=int, default=24)
     parser.add_argument("--perceptual-hash-distance", type=int, default=10)
@@ -146,6 +150,7 @@ def main(argv=None):
         args.directory,
         args.gpx,
         episode_gap_seconds=args.episode_gap_seconds,
+        rapid_seconds=args.rapid_seconds,
         difference_hash_distance=args.difference_hash_distance,
         perceptual_hash_distance=args.perceptual_hash_distance,
     )
