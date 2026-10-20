@@ -59,7 +59,11 @@
         <tr>
           <th scope="col">Название</th>
           <th scope="col">Регионы</th>
-          <th scope="col" class="text-end text-nowrap">Дистанция</th>
+          <th scope="col" class="text-end text-nowrap" aria-sort="{% if distance_sort == 'distance' %}ascending{% elif distance_sort == '-distance' %}descending{% else %}none{% endif %}">
+            <a class="text-body" href="{% querystring sort=next_distance_sort %}" title="{% if distance_sort == 'distance' %}От длинных к коротким{% else %}От коротких к длинным{% endif %}">
+              Дистанция {% if distance_sort == 'distance' %}↑{% elif distance_sort == '-distance' %}↓{% else %}↕{% endif %}
+            </a>
+          </th>
           <th scope="col" class="text-end text-nowrap">Набор</th>
           <th scope="col" class="text-end">Время</th>
           <th scope="col" class="text-end">Точки</th>

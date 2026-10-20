@@ -21,7 +21,8 @@ try {
 } catch {
   savedView = null;
 }
-setView(savedView);
+const sort = new URLSearchParams(window.location.search).get("sort");
+setView(sort === "distance" || sort === "-distance" ? "table" : savedView);
 
 buttons.forEach((button) => {
   button.addEventListener("click", () => {

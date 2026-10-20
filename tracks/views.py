@@ -53,6 +53,8 @@ def dashboard(request):
 
 
 def track_list(request):
+    sort = request.GET.get("sort", "")
+    ordering = {"distance": "distance_m", "-distance": "-distance_m"}.get(sort)
     tracks = Track.objects.filter(deleted_at__isnull=True).only(
         "name",
         "public_id",
@@ -64,10 +66,16 @@ def track_list(request):
         "waypoints_count",
         "uploaded_at",
     )
+    if ordering:
+        tracks = tracks.order_by(ordering, "-uploaded_at", "-pk")
     return render(
         request,
         "tracks/track_list.html",
-        {"tracks": with_primary_regions(tracks)},
+        {
+            "tracks": with_primary_regions(tracks),
+            "distance_sort": sort if ordering else "",
+            "next_distance_sort": "-distance" if sort == "distance" else "distance",
+        },
     )
 
 

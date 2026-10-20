@@ -80,6 +80,26 @@ class TrackTests(TestCase):
         self.assertIn("geojson", listed_track.get_deferred_fields())
         self.assertIn("geometry", listed_track.get_deferred_fields())
 
+    def test_list_sorts_by_distance(self):
+        short = self.make_track("Short")
+        long = self.make_track("Long")
+        tied = self.make_track("Tied")
+        deleted = self.make_track("Deleted")
+        Track.objects.filter(pk=short.pk).update(distance_m=100)
+        Track.objects.filter(pk__in=[long.pk, tied.pk]).update(distance_m=200)
+        deleted.soft_delete()
+
+        for sort, expected, aria_sort, next_sort in (
+            ("distance", [short, tied, long], "ascending", "-distance"),
+            ("-distance", [tied, long, short], "descending", "distance"),
+            ("unknown", [tied, long, short], "none", "distance"),
+        ):
+            with self.subTest(sort=sort):
+                response = self.client.get(reverse("tracks:list"), {"sort": sort})
+                self.assertEqual(list(response.context["tracks"]), expected)
+                self.assertContains(response, f'aria-sort="{aria_sort}"')
+                self.assertContains(response, f'href="?sort={next_sort}"')
+
     def test_dashboard_and_track_list_have_separate_urls(self):
         owner = get_user_model().objects.create_user("dashboard-owner")
         owned = self.make_track()
@@ -180,10 +200,13 @@ class TrackTests(TestCase):
         self.assertEqual(response.status_code, 200)
         track.refresh_from_db()
         self.assertEqual(track.points_count, 2)
-        self.assertEqual(track.geojson["geometry"]["coordinates"], [
-            [37.61, 55.75, 120.0],
-            [37.63, 55.752, 125.0],
-        ])
+        self.assertEqual(
+            track.geojson["geometry"]["coordinates"],
+            [
+                [37.61, 55.75, 120.0],
+                [37.63, 55.752, 125.0],
+            ],
+        )
         self.assertEqual(track.duration_s, 600)
 
     def test_track_edit_rejects_unsorted_retained_indices(self):
@@ -312,12 +335,8 @@ class TrackTests(TestCase):
         user = get_user_model().objects.create_user("bulk-rider", password="password")
         group = TrackGroup.objects.create(name="Expedition", owner=user)
         self.client.force_login(user)
-        late_gpx = GPX.replace(b"Test route", b"Day 2").replace(
-            b"2026-08-09", b"2026-08-11"
-        )
-        early_gpx = GPX.replace(b"Test route", b"Day 1").replace(
-            b"2026-08-09", b"2026-08-10"
-        )
+        late_gpx = GPX.replace(b"Test route", b"Day 2").replace(b"2026-08-09", b"2026-08-11")
+        early_gpx = GPX.replace(b"Test route", b"Day 1").replace(b"2026-08-09", b"2026-08-10")
 
         response = self.client.post(
             reverse("tracks:upload"),
