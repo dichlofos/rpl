@@ -16,8 +16,9 @@ RESULTS_MAP_JS = r"""
     sessionStorage.removeItem(storageKey);
     if (saved && saved.path === location.pathname) {
       window.requestAnimationFrame(() => {
-        const anchor = [...document.querySelectorAll("[data-stack-id]")]
-          .find(row => row.dataset.stackId === saved.stack);
+        const selector = saved.photo ? "[data-photo-row]" : "[data-stack-id]";
+        const anchor = [...document.querySelectorAll(selector)]
+          .find(row => saved.photo ? row.dataset.photoId === saved.photo : row.dataset.stackId === saved.stack);
         const y = anchor ? window.scrollY + anchor.getBoundingClientRect().top - saved.top : saved.y;
         window.scrollTo(0, y);
       });
@@ -25,18 +26,21 @@ RESULTS_MAP_JS = r"""
   } catch (_) { /* Storage may be disabled in the browser. */ }
   document.addEventListener("submit", event => {
     const form = event.target;
-    if (!["/choose-similar", "/keep-similar"].includes(new URL(form.action).pathname)) return;
+    const action = new URL(form.action).pathname;
+    if (!["/set-day", "/choose-similar", "/keep-similar"].includes(action)) return;
     const page = new URLSearchParams(location.search).get("page") || "1";
-    const input = document.createElement("input");
+    const input = form.elements.return_page || document.createElement("input");
     input.type = "hidden";
     input.name = "return_page";
     input.value = page;
     form.append(input);
     try {
+      const day = action === "/set-day";
+      const anchor = form.closest(day ? "[data-photo-row]" : ".similarity-row");
       sessionStorage.setItem(storageKey, JSON.stringify({
         path: location.pathname, y: window.scrollY,
-        stack: form.elements.stack_id.value,
-        top: form.closest(".similarity-row").getBoundingClientRect().top,
+        ...(day ? { photo: form.elements.photo_id.value } : { stack: form.elements.stack_id.value }),
+        top: anchor.getBoundingClientRect().top,
       }));
     } catch (_) { /* Selection still works without browser storage. */ }
   });

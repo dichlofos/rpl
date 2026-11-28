@@ -52,3 +52,28 @@ assert.equal(input.name, "return_page");
 assert.equal(input.value, "2");
 assert.deepEqual(JSON.parse(stored), { path: "/", y: 200, stack: "group", top: 400 });
 console.log("LRPL review: lazy stacks, page and scroll restoration passed.");
+
+// Confirming a day reuses the existing page field and anchors the photo row.
+const pageInput = { value: "2" };
+handlers.submit({ target: {
+  action: "http://127.0.0.1:8123/set-day",
+  elements: { photo_id: { value: "photo-one" }, return_page: pageInput },
+  closest: selector => {
+    assert.equal(selector, "[data-photo-row]");
+    return row;
+  },
+  append: value => assert.equal(value, pageInput),
+} });
+assert.deepEqual(JSON.parse(stored), { path: "/", y: 200, photo: "photo-one", top: 400 });
+
+// Restore the same viewport offset even if content above the photo changes.
+row.dataset.photoId = "photo-one";
+scrolls.length = 0;
+vm.runInNewContext(source, {
+  document, URL, URLSearchParams,
+  location: { pathname: "/", search: "?page=2" },
+  window: { scrollY: 0, requestAnimationFrame: cb => cb(), scrollTo: (x, y) => scrolls.push(y) },
+  sessionStorage: { getItem: () => stored, removeItem: () => stored = null },
+});
+assert.deepEqual(scrolls, [0]);
+console.log("LRPL day confirmation: page field and photo position restoration passed.");

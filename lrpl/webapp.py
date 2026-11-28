@@ -628,7 +628,7 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script src="/assets/results-map.js?v=inline-stacks-1"></script>'
+        '<script src="/assets/results-map.js?v=day-scroll-1"></script>'
         if state.results
         else ""
     )
@@ -943,7 +943,7 @@ def results_table(state, result_page=1):
             else ""
         )
         rows.append(
-            f'<tr class="result-row" tabindex="0" data-photo-row '
+            f'<tr class="result-row" tabindex="0" data-photo-row data-photo-id="{esc(item["id"])}" '
             f'data-photo-key="{esc(item.get("photo_key") or "")}" '
             f'data-filename="{esc(item["path"])}" '
             f'data-local-time="{esc(local_time)}"{map_attributes}>'
