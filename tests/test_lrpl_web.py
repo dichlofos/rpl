@@ -197,7 +197,7 @@ def test_state_suggests_offset_and_sends_normalized_utc(tmp_path):
     assert "18.07 12:05:00 +3" in rendered
     assert "12:05:00.000" not in rendered
     assert 'id="results-map"' in rendered
-    assert 'src="/assets/results-map.js?v=inclusion-1"' in rendered
+    assert 'src="/assets/results-map.js?v=restore-1"' in rendered
     assert 'data-latitude="50.00000000"' in rendered
     assert (
         'href="https://nakarte.me/#m=17/50.000000/80.000000&amp;l=O'
@@ -372,3 +372,48 @@ def test_report_inclusion_survives_calibration_and_similarity(tmp_path):
     reopened = LocalIndex(tmp_path / "state" / "lrpl.sqlite3")
     assert reopened.report_inclusions(batch_id)[photo_id] is False
     reopened.close()
+
+
+def test_reopening_report_restores_results_without_interpolation_or_sync(tmp_path):
+    make_jpeg(tmp_path / "photo.jpg")
+    index = LocalIndex(tmp_path / "state" / "lrpl.sqlite3")
+    photos, _ = index.scan(tmp_path)
+    first = AppState(tmp_path, photos, [], index=index)
+    first.client = FakeCenter()
+    first.reports = [{"id": "report-1", "name": "Trip", "track_count": 1}]
+    first.select_report("report-1")
+    first.match({"0": "-03:00"}, 900)
+    first.set_report_inclusion(photos[0].id, True)
+    first.set_logical_day(photos[0].id, 5)
+    first._analyze_similarity(rapid_seconds=0)
+
+    class ReadOnlyCenter(FakeCenter):
+        def interpolate_positions(self, *args, **kwargs):
+            pytest.fail("Opening saved results must not interpolate positions")
+
+        def register_photo_batch(self, *args, **kwargs):
+            pytest.fail("Opening saved results must not synchronize the whole batch")
+
+    resumed = AppState(tmp_path, photos, [], index=index)
+    resumed.client = ReadOnlyCenter()
+    resumed.reports = first.reports
+    resumed.select_report("report-1")
+    assert resumed.restored_results
+    assert resumed.results == first.results
+    assert resumed.offsets == first.offsets
+    assert resumed.rapid_seconds == 0
+    assert resumed.similarity_job["status"] == "complete"
+    rendered = page(resumed)
+    assert "Пересчитать привязку" in rendered
+    assert "Открыть путешествие" in rendered
+    assert "Открыто: <b>Trip</b>" in rendered
+    assert 'id="calibration"' in rendered
+
+    # A changed source file invalidates the saved placement before reuse.
+    make_jpeg(tmp_path / "photo.jpg", captured_at="2026:07:18 13:00:00")
+    changed, _ = index.scan(tmp_path)
+    resumed.photos = tuple(changed)
+    resumed.select_report("report-1")
+    assert not resumed.results
+    assert not resumed.restored_results
+    index.close()

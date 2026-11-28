@@ -1,6 +1,7 @@
 import argparse
 import html
 import io
+import json
 import logging
 import secrets
 import threading
@@ -118,6 +119,7 @@ class AppState:
         self.selected_report_id = None
         self.calibrations = []
         self.results = []
+        self.restored_results = False
         self.batch_id = None
         self.offsets = {}
         self.local_time_offset_seconds = 0
@@ -141,6 +143,7 @@ class AppState:
             self.selected_report_id = None
             self.calibrations = []
             self.results = []
+            self.restored_results = False
             self.batch_id = None
             self.offsets = {}
             self.local_time_offset_seconds = 0
@@ -216,6 +219,7 @@ class AppState:
             self.selected_report_id = report_id
             self.calibrations = calibrations
             self.results = []
+            self.restored_results = False
             self.batch_id = None
             self.offsets = {}
             self.local_time_offset_seconds = suggested_local_offset
@@ -226,6 +230,65 @@ class AppState:
             }
             self.similarity_stacks = []
             self.similarity_job = {"status": "idle", "current": 0, "total": 0, "message": ""}
+
+        self.restore_results()
+
+    def restore_results(self):
+        if self.index is None:
+            return
+        saved = self.index.saved_results(self.photo_root, self.selected_report_id)
+        if saved is None:
+            return
+        batch, rows = saved
+        photos = {photo.id: photo for photo in self.photos}
+        if not rows or set(photos) != {row["photo_id"] for row in rows}:
+            return
+        results = []
+        for row in rows:
+            result = json.loads(row["result_json"])
+            # A missing server id means the previous synchronization never finished.
+            if not result.get("status") or not row["server_id"]:
+                return
+            photo = photos[row["photo_id"]]
+            moment = parse_iso_datetime(row["normalized_at"])
+            results.append(
+                {
+                    **result,
+                    "id": photo.id,
+                    "path": photo.relative_path,
+                    "camera": photo.camera,
+                    "captured_at": photo.captured_at,
+                    "normalized_at": moment,
+                    "normalized_at_iso": row["normalized_at"],
+                    "api_result": result,
+                    "logical_day": row["logical_day"],
+                    "day_confirmed": bool(row["day_confirmed"]),
+                    "photo_key": row["photo_key"],
+                    "filter_status": row["filter_status"],
+                    "included_in_report": bool(row["included_in_report"]),
+                }
+            )
+        results.sort(
+            key=lambda item: (
+                item["logical_day"] if item["logical_day"] is not None else 100,
+                str(item["captured_at"] or ""),
+                item["path"],
+            )
+        )
+        self.batch_id = batch["id"]
+        self.offsets = json.loads(batch["calibration_json"])
+        self.results = results
+        self.restored_results = True
+        self.similarity_stacks = self.index.similarity_stacks(self.batch_id)
+        settings = self.index.similarity_settings(self.batch_id)
+        if self.similarity_stacks or settings:
+            self.rapid_seconds = settings.get("rapid_seconds", 3)
+            self.similarity_job = {
+                "status": "complete",
+                "current": len(photos),
+                "total": len(photos),
+                "message": "Ранее сохранённый анализ загружен.",
+            }
 
     def match(self, offset_values, max_gap_seconds, local_time_offset_seconds=None):
         offsets = {
@@ -315,6 +378,7 @@ class AppState:
             )
         )
         with self.lock:
+            self.restored_results = False
             self.results = enriched
             self.offsets = dict(offsets)
             self.local_time_offset_seconds = (
@@ -639,8 +703,8 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script src="/assets/results-map.js?v=inclusion-1"></script>'
-        if state.results
+        '<script src="/assets/results-map.js?v=restore-1"></script>'
+        if state.client is not None
         else ""
     )
     return f"""<!doctype html>
@@ -717,20 +781,39 @@ def workspace(state, result_page=1):
         f"{esc(item['name'])} ({item['track_count']} тр.)</option>"
         for item in state.reports
     )
+    selected_report = next(
+        (item for item in state.reports if item["id"] == state.selected_report_id), None
+    )
+    report_status = (
+        f"<p>Открыто: <b>{esc(selected_report['name'])}</b> · "
+        f"треков: {selected_report['track_count']} · фотографий: {len(state.photos)}.</p>"
+        if selected_report
+        else ""
+    )
     report_form = f"""<section class="card"><h2>1. Путешествие</h2>
 <form method="post" action="/select-report">{csrf(state)}
 <select name="report_id" required><option value="">Выберите отчёт</option>{report_options}</select>
-<button type="submit">Загрузить треки</button></form></section>"""
+<button type="submit">Открыть путешествие</button></form>
+<p class="muted">Загружает треки выбранного путешествия и открывает сохранённые результаты. Если привязки ещё нет, следующий шаг — калибровка времени.</p>
+{report_status}</section>"""
     if not state.calibrations:
         return report_form
     rows = "".join(
         f"<tr><td>{esc(item.name)}</td><td>{item.photo_count}</td><td>{item.timed_count}</td>"
         f'<td>{item.explicit_timezone_count}</td><td><input type="text" name="offset_{item.index}" '
-        f'value="{format_offset(item.suggested_offset_seconds)}" required></td></tr>'
+        f'value="{format_offset(state.offsets.get(item.name, item.suggested_offset_seconds))}" required></td></tr>'
         for item in state.calibrations
     )
-    calibration = f"""<section class="card"><h2>2. Калибровка времени</h2>
-<form method="post" action="/match">{csrf(state)}
+    saved_notice = (
+        '<p class="muted">Сохранённые результаты загружены. Можно продолжать отбор без '
+        "повторной привязки. Для обновления геопозиций после изменения треков или поправок "
+        "времени запустите пересчёт.</p>"
+        if state.restored_results
+        else ""
+    )
+    match_label = "Пересчитать привязку" if state.results else "Привязать фотографии"
+    calibration = f"""<section class="card" id="calibration"><h2>2. Калибровка времени</h2>
+{saved_notice}<form method="post" action="/match">{csrf(state)}
 <table><thead><tr><th>Камера</th><th>Фото</th><th>Со временем</th><th>С timezone</th><th>Поправка</th></tr></thead>
 <tbody>{rows}</tbody></table>
 <p class="muted">Поправка часов камеры изменяет время съёмки, по которому фотографии сопоставляются с треками, и влияет на геопривязку.</p>
@@ -739,7 +822,7 @@ def workspace(state, result_page=1):
 <label>Местное время путешествия (смещение от UTC)</label>
 <input type="text" name="local_time_offset" value="{format_offset(state.local_time_offset_seconds)}" aria-describedby="local-time-help" required>
 <p class="muted" id="local-time-help">Местное время путешествия задаёт только отображение времени в результатах. Это смещение не меняет время для сопоставления с треками, геопозиции и назначенные дни.</p>
-<button type="submit">Привязать фотографии</button>
+<button type="submit">{match_label}</button>
 <p class="muted">Кнопка применяет поправки часов камер, рассчитывает геопозиции по трекам и предлагает дни похода. Результаты сохраняются в Центре; вручную подтверждённые дни сохраняются при пересчёте.</p>
 </form></section>"""
     navigation = ""
@@ -1120,6 +1203,7 @@ def handler_class(state, logger, events_path):
                     product_event(events_path, "center_connected")
                 elif path == "/select-report":
                     state.select_report(form.get("report_id", [""])[0])
+                    location = "/#days" if state.results else "/#calibration"
                     product_event(
                         events_path, "report_selected", report_id=state.selected_report_id
                     )

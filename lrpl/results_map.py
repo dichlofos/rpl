@@ -32,6 +32,13 @@ RESULTS_MAP_JS = r"""
   document.addEventListener("submit", event => {
     const form = event.target;
     const action = new URL(form.action).pathname;
+    if (["/match", "/select-report"].includes(action)) {
+      const button = form.querySelector('button[type="submit"]');
+      if (button.disabled) { event.preventDefault(); return; }
+      button.disabled = true;
+      button.textContent = action === "/match" ? "Пересчитываем привязку…" : "Открываем путешествие…";
+      return;
+    }
     if (!["/set-day", "/set-inclusion", "/choose-similar", "/keep-similar"].includes(action)) return;
     const page = new URLSearchParams(location.search).get("page") || "1";
     const input = form.elements.return_page || document.createElement("input");

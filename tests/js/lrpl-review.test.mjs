@@ -93,3 +93,25 @@ handlers.submit({ target: {
 } });
 assert.equal(JSON.parse(stored).photo, "photo-one");
 console.log("LRPL report inclusion: checkbox submission and position preservation passed.");
+
+const matchButton = { disabled: false, textContent: "Привязать фотографии" };
+let prevented = 0;
+const matchEvent = {
+  target: { action: "http://127.0.0.1:8123/match", querySelector: () => matchButton },
+  preventDefault: () => prevented++,
+};
+handlers.submit(matchEvent);
+assert.equal(matchButton.disabled, true);
+assert.equal(matchButton.textContent, "Пересчитываем привязку…");
+handlers.submit(matchEvent);
+assert.equal(prevented, 1);
+console.log("LRPL matching: progress label and duplicate submission prevention passed.");
+
+const openButton = { disabled: false };
+handlers.submit({ target: {
+  action: "http://127.0.0.1:8123/select-report",
+  querySelector: () => openButton,
+} });
+assert.equal(openButton.disabled, true);
+assert.equal(openButton.textContent, "Открываем путешествие…");
+console.log("LRPL report opening: visible loading state passed.");

@@ -211,6 +211,9 @@ class LocalIndex:
                     longitude = previous["longitude"]
                 else:
                     photo_id = previous["id"] if previous else str(uuid.uuid4())
+                    self.connection.execute(
+                        "UPDATE batch_photos SET result_json='{}' WHERE photo_id=?", (photo_id,)
+                    )
                     try:
                         metadata = read_photo_clock(path)
                     except InvalidPhoto as exc:
@@ -335,6 +338,20 @@ class LocalIndex:
                     ),
                 )
         return batch_id
+
+    def saved_results(self, root, report_id):
+        with self.lock:
+            batch = self.connection.execute(
+                """SELECT batches.* FROM batches JOIN photo_roots ON photo_roots.id=batches.root_id
+                WHERE photo_roots.path=? AND batches.report_id=?""",
+                (str(Path(root).resolve()), report_id),
+            ).fetchone()
+            if batch is None:
+                return None
+            photos = self.connection.execute(
+                "SELECT * FROM batch_photos WHERE batch_id=?", (batch["id"],)
+            ).fetchall()
+            return dict(batch), [dict(photo) for photo in photos]
 
     def save_server_response(self, batch_id, response):
         with self.lock, self.connection:
