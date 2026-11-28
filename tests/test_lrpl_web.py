@@ -310,3 +310,33 @@ def test_similarity_threshold_validation(tmp_path, threshold):
     state = AppState(tmp_path, [], [])
     with pytest.raises(ValueError, match="Порог"):
         state.start_similarity_analysis(threshold)
+
+
+def test_photo_batch_chunks_by_utf8_bytes_and_preserves_every_photo():
+    class EchoOpener:
+        def __init__(self):
+            self.requests = []
+
+        def open(self, request, timeout):
+            self.requests.append(request)
+            payload = json.loads(request.data)
+            return FakeResponse({"batch": {"id": "same-batch"}, "photos": payload["photos"]})
+
+    opener = EchoOpener()
+    client = CenterClient("http://127.0.0.1:8000/", "rpl_identifier_secret", opener=opener)
+    photos = [{"client_id": str(i), "relative_path": "фотография" * 80} for i in range(2500)]
+    result = client.register_photo_batch("report", "local-batch", "Поход", {"камера": 0}, photos)
+    assert len(opener.requests) > 1
+    assert all(len(request.data) <= 1024 * 1024 for request in opener.requests)
+    assert result["photos"] == photos
+    assert {json.loads(request.data)["client_id"] for request in opener.requests} == {"local-batch"}
+
+
+def test_empty_photo_batch_still_registers_once():
+    opener = FakeOpener([{"batch": {"id": "empty"}, "photos": []}])
+    client = CenterClient("http://127.0.0.1:8000/", "rpl_identifier_secret", opener=opener)
+    assert client.register_photo_batch("report", "local", "Empty", {}, []) == {
+        "batch": {"id": "empty"},
+        "photos": [],
+    }
+    assert len(opener.requests) == 1
