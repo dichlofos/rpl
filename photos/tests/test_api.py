@@ -197,6 +197,26 @@ class PhotoBatchApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(PhotoAsset.objects.exists())
 
+    def test_report_inclusion_is_explicit_and_can_be_reversed(self):
+        photo_key = None
+        for included in (False, True, False):
+            response = self.post(
+                self.payload([self.photo(self.photo_id, included_in_report=included)]), self.token
+            )
+            self.assertEqual(response.status_code, 200)
+            asset = PhotoAsset.objects.get()
+            self.assertEqual(asset.included_in_report, included)
+            if photo_key is not None:
+                self.assertEqual(asset.photo_key, photo_key)
+            photo_key = asset.photo_key
+
+    def test_report_inclusion_rejects_non_boolean(self):
+        response = self.post(
+            self.payload([self.photo(self.photo_id, included_in_report="yes")]), self.token
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(PhotoAsset.objects.exists())
+
     def test_local_batch_cannot_move_to_another_report(self):
         first = self.post(self.payload([self.photo(self.photo_id)]), self.token)
         other = TravelReport.objects.create(name="Other", owner=self.owner, track_group=self.group)

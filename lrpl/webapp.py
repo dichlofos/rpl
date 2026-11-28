@@ -337,8 +337,10 @@ class AppState:
             )
             self.batch_id = batch_id
             statuses = self.index.filter_statuses(batch_id)
+            inclusions = self.index.report_inclusions(batch_id)
             for item in enriched:
                 item["filter_status"] = statuses.get(item["id"], "unreviewed")
+                item["included_in_report"] = inclusions.get(item["id"], False)
             self.similarity_stacks = self.index.similarity_stacks(batch_id)
             settings = self.index.similarity_settings(batch_id)
             if settings:
@@ -362,6 +364,14 @@ class AppState:
         result["logical_day"] = logical_day
         result["day_confirmed"] = True
         self.index.save_day_assignments(self.batch_id, {photo_id: (logical_day, True)})
+        self._sync_results([result])
+
+    def set_report_inclusion(self, photo_id, included):
+        result = next((item for item in self.results if item["id"] == photo_id), None)
+        if result is None:
+            raise ValueError("Фотография не найдена.")
+        self.index.set_report_inclusion(self.batch_id, photo_id, included)
+        result["included_in_report"] = included
         self._sync_results([result])
 
     def confirm_days(self):
@@ -605,6 +615,7 @@ class AppState:
             "camera": photo.camera,
             "content_sha256": analysis.get("content_sha256") or "",
             "filter_status": result.get("filter_status", "unreviewed"),
+            "included_in_report": result.get("included_in_report", False),
             "placement": placement,
         }
 
@@ -628,7 +639,7 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script src="/assets/results-map.js?v=day-scroll-1"></script>'
+        '<script src="/assets/results-map.js?v=inclusion-1"></script>'
         if state.results
         else ""
     )
@@ -791,7 +802,17 @@ def similarity_panel(state):
 {empty if not state.similarity_stacks else ""}</section>"""
 
 
+def inclusion_form(state, photo_id, included, result_page=1):
+    checked = " checked" if included else ""
+    return f"""<form class="inclusion-form" method="post" action="/set-inclusion">{csrf(state)}
+<input type="hidden" name="photo_id" value="{esc(photo_id)}">
+<input type="hidden" name="return_page" value="{result_page}">
+<label><input type="checkbox" name="included_in_report" value="1"{checked}> Включена в отчёт</label>
+<noscript><button type="submit">Сохранить выбор</button></noscript></form>"""
+
+
 def similarity_cards(state, stacks):
+    inclusions = {item["id"]: item.get("included_in_report", False) for item in state.results}
     cards = []
     for stack in stacks:
         members = []
@@ -813,7 +834,8 @@ def similarity_cards(state, stacks):
 <form method="post" action="/choose-similar">{csrf(state)}
 <input type="hidden" name="stack_id" value="{esc(stack["id"])}">
 <input type="hidden" name="photo_id" value="{esc(member["id"])}">
-<button type="submit">Оставить этот кадр</button></form></div>"""
+<button type="submit">Оставить этот кадр</button></form>
+{inclusion_form(state, member["id"], inclusions.get(member["id"], False))}</div>"""
             )
         decision = {
             "pending": "требует решения",
@@ -837,7 +859,8 @@ def review_results(state):
     table_results = [
         item
         for item in state.results
-        if item["id"] not in stacks_by_photo
+        if item.get("included_in_report", False)
+        or item["id"] not in stacks_by_photo
         or stacks_by_photo[item["id"]]["decision"] != "chosen"
         or stacks_by_photo[item["id"]]["chosen"] == item["id"]
     ]
@@ -864,6 +887,7 @@ def results_table(state, result_page=1):
     days = " · ".join(day_summaries)
     unassigned = sum(item["logical_day"] is None for item in state.results)
     confirmed = sum(item["day_confirmed"] for item in state.results)
+    included = sum(item.get("included_in_report", False) for item in state.results)
     table_results, stacks_by_photo = review_results(state)
     total_pages = max(1, (len(table_results) + RESULTS_PER_PAGE - 1) // RESULTS_PER_PAGE)
     result_page = min(max(result_page, 1), total_pages)
@@ -955,6 +979,7 @@ def results_table(state, result_page=1):
             f'<small><span class="{esc(item["status"])}">{esc(item["status"])}</span>'
             f' · <span class="muted">{esc(reason)}</span></small>'
             f"<div>{coordinate_cell}</div>"
+            f"{inclusion_form(state, item['id'], item.get('included_in_report', False), result_page)}"
             f'<div class="day-control"><small>День</small>{day_form}</div>'
             f"</div></td></tr>"
             f'<tr class="similarity-row" data-stack-id="{esc(stack["id"]) if stack else ""}"><td colspan="2">{similarity}</td></tr>'
@@ -969,7 +994,7 @@ def results_table(state, result_page=1):
         )
         navigation = f'<p class="muted">Страницы: {links}</p>'
     return f"""<section class="card" id="days"><h2>3. Логические дни и результат</h2>
-<p class="summary">{summary}</p><p>{esc(days) or "Нет предложенных дней"} · без дня: {unassigned} · подтверждено: {confirmed}</p>
+<p class="summary">{summary}</p><p>Включено в отчёт: <b>{included}</b> из {len(state.results)}.</p><p>{esc(days) or "Нет предложенных дней"} · без дня: {unassigned} · подтверждено: {confirmed}</p>
 <form method="post" action="/confirm-days">{csrf(state)}<button type="submit">Подтвердить все предложенные дни</button></form>
 {collapsed_summary}<div class="results-layout"><aside class="map-panel"><div id="results-map"></div>
 <div id="results-map-message">Определяем видимые фотографии…</div></aside>
@@ -1109,6 +1134,18 @@ def handler_class(state, logger, events_path):
                     local_time_offset = parse_offset(form.get("local_time_offset", [""])[0])
                     counts = state.match(offsets, max_gap, local_time_offset)
                     product_event(events_path, "photos_matched", **dict(counts))
+                elif path == "/set-inclusion":
+                    photo_id = form.get("photo_id", [""])[0]
+                    included = form.get("included_in_report", [""])[0] == "1"
+                    return_page = max(1, int(form.get("return_page", ["1"])[0]))
+                    location = f"/?page={return_page}"
+                    state.set_report_inclusion(photo_id, included)
+                    product_event(
+                        events_path,
+                        "photo_report_inclusion_changed",
+                        photo_id=photo_id,
+                        included=included,
+                    )
                 elif path == "/set-day":
                     photo_id = form.get("photo_id", [""])[0]
                     logical_day = int(form.get("logical_day", [""])[0])

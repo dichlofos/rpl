@@ -161,6 +161,9 @@ def validate_payload(report, payload):
                 "logical_day": logical_day,
                 "day_confirmed": day_confirmed,
                 "filter_status": filter_status,
+                "included_in_report": _boolean(
+                    item.get("included_in_report", False), "included_in_report"
+                ),
                 "camera": _text(item.get("camera", ""), "camera", 300, blank=True),
                 "content_sha256": _text(
                     item.get("content_sha256", ""), "content_sha256", 64, blank=True
@@ -222,6 +225,7 @@ def register_photo_batch(user, report, payload):
         "logical_day",
         "day_confirmed",
         "filter_status",
+        "included_in_report",
         "camera",
         "content_sha256",
         "updated_at",

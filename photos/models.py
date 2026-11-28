@@ -79,6 +79,7 @@ class PhotoAsset(models.Model):
         choices=FilterStatus.choices,
         default=FilterStatus.UNREVIEWED,
     )
+    included_in_report = models.BooleanField("включена в отчёт", default=False)
     camera = models.CharField("камера", max_length=300, blank=True)
     content_sha256 = models.CharField("SHA-256 оригинала", max_length=64, blank=True)
     created_at = models.DateTimeField("создана", auto_now_add=True)

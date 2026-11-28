@@ -18,7 +18,7 @@ from .metadata import (
     read_photo_clock,
 )
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 ANALYSIS_VERSION = f"{DIFFERENCE_HASH_VERSION}|{PERCEPTUAL_HASH_VERSION}|{SHARPNESS_VERSION}"
 
 
@@ -159,6 +159,14 @@ class LocalIndex:
                     """
                     ALTER TABLE batches ADD COLUMN similarity_settings_json TEXT NOT NULL DEFAULT '{}';
                     PRAGMA user_version = 4;
+                    """
+                )
+                version = 4
+            if version == 4:
+                self.connection.executescript(
+                    """
+                    ALTER TABLE batch_photos ADD COLUMN included_in_report INTEGER NOT NULL DEFAULT 0;
+                    PRAGMA user_version = 5;
                     """
                 )
 
@@ -611,6 +619,25 @@ class LocalIndex:
                 WHERE batch_id=? AND photo_id=?""",
                 statuses,
             )
+
+    def report_inclusions(self, batch_id):
+        with self.lock:
+            return {
+                row["photo_id"]: bool(row["included_in_report"])
+                for row in self.connection.execute(
+                    "SELECT photo_id, included_in_report FROM batch_photos WHERE batch_id=?",
+                    (batch_id,),
+                )
+            }
+
+    def set_report_inclusion(self, batch_id, photo_id, included):
+        with self.lock, self.connection:
+            cursor = self.connection.execute(
+                "UPDATE batch_photos SET included_in_report=? WHERE batch_id=? AND photo_id=?",
+                (int(included), batch_id, photo_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Фотография не найдена в пачке.")
 
     def filter_statuses(self, batch_id):
         with self.lock:

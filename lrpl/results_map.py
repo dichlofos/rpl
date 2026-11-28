@@ -24,10 +24,15 @@ RESULTS_MAP_JS = r"""
       });
     }
   } catch (_) { /* Storage may be disabled in the browser. */ }
+  document.addEventListener("change", event => {
+    if (event.target.matches('.inclusion-form input[type="checkbox"]')) {
+      event.target.form.requestSubmit();
+    }
+  });
   document.addEventListener("submit", event => {
     const form = event.target;
     const action = new URL(form.action).pathname;
-    if (!["/set-day", "/choose-similar", "/keep-similar"].includes(action)) return;
+    if (!["/set-day", "/set-inclusion", "/choose-similar", "/keep-similar"].includes(action)) return;
     const page = new URLSearchParams(location.search).get("page") || "1";
     const input = form.elements.return_page || document.createElement("input");
     input.type = "hidden";
@@ -35,11 +40,12 @@ RESULTS_MAP_JS = r"""
     input.value = page;
     form.append(input);
     try {
-      const day = action === "/set-day";
-      const anchor = form.closest(day ? "[data-photo-row]" : ".similarity-row");
+      const photoRow = form.closest("[data-photo-row]");
+      const day = action === "/set-day" || (action === "/set-inclusion" && photoRow);
+      const anchor = day ? photoRow : form.closest(".similarity-row");
       sessionStorage.setItem(storageKey, JSON.stringify({
         path: location.pathname, y: window.scrollY,
-        ...(day ? { photo: form.elements.photo_id.value } : { stack: form.elements.stack_id.value }),
+        ...(day ? { photo: form.elements.photo_id.value } : { stack: anchor.dataset.stackId }),
         top: anchor.getBoundingClientRect().top,
       }));
     } catch (_) { /* Selection still works without browser storage. */ }

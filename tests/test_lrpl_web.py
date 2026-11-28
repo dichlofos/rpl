@@ -197,7 +197,7 @@ def test_state_suggests_offset_and_sends_normalized_utc(tmp_path):
     assert "18.07 12:05:00 +3" in rendered
     assert "12:05:00.000" not in rendered
     assert 'id="results-map"' in rendered
-    assert 'src="/assets/results-map.js?v=day-scroll-1"' in rendered
+    assert 'src="/assets/results-map.js?v=inclusion-1"' in rendered
     assert 'data-latitude="50.00000000"' in rendered
     assert (
         'href="https://nakarte.me/#m=17/50.000000/80.000000&amp;l=O'
@@ -340,3 +340,35 @@ def test_empty_photo_batch_still_registers_once():
         "photos": [],
     }
     assert len(opener.requests) == 1
+
+
+def test_report_inclusion_survives_calibration_and_similarity(tmp_path):
+    from lrpl.webapp import results_table
+
+    make_jpeg(tmp_path / "photo.jpg")
+    index = LocalIndex(tmp_path / "state" / "lrpl.sqlite3")
+    photos, _ = index.scan(tmp_path)
+    state = AppState(tmp_path, photos, [], index=index)
+    state.client = FakeCenter()
+    state.reports = [{"id": "report-1", "name": "Trip", "track_count": 1}]
+    state.select_report("report-1")
+    state.match({"0": "-03:00"}, 900)
+    photo_id = photos[0].id
+    assert not state.results[0]["included_in_report"]
+    state.set_report_inclusion(photo_id, True)
+    assert state.client.batch["photos"][0]["included_in_report"] is True
+    assert 'name="included_in_report" value="1" checked' in results_table(state)
+    state.match({"0": "-03:00"}, 900)
+    state._analyze_similarity()
+    assert state.results[0]["included_in_report"] is True
+    assert index.report_inclusions(state.batch_id)[photo_id] is True
+    state.set_report_inclusion(photo_id, False)
+    assert state.client.batch["photos"][0]["included_in_report"] is False
+    assert not state.results[0]["included_in_report"]
+    with pytest.raises(ValueError, match="не найдена"):
+        state.set_report_inclusion("unknown-photo", True)
+    batch_id = state.batch_id
+    index.close()
+    reopened = LocalIndex(tmp_path / "state" / "lrpl.sqlite3")
+    assert reopened.report_inclusions(batch_id)[photo_id] is False
+    reopened.close()
