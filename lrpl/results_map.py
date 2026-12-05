@@ -155,9 +155,28 @@ RESULTS_MAP_JS = r"""
   const photoLabel = row => {
     const label = document.createElement("span");
     label.textContent = row.dataset.caption?.trim() || row.dataset.photoKey || row.dataset.filename;
-    label.style.whiteSpace = "normal"; label.style.maxWidth = "660px"; label.style.display = "block";
+    label.style.whiteSpace = "normal"; label.style.width = "max-content"; label.style.maxWidth = "660px"; label.style.display = "block";
     return label;
   };
+  const positionPhotoLabel = marker => {
+    const tooltip = marker.getTooltip(), element = tooltip?.getElement();
+    if (!element) return;
+    const point = map.latLngToContainerPoint(marker.getLatLng()), viewport = map.getSize();
+    if (point.x < 0 || point.x > viewport.x || point.y < 0 || point.y > viewport.y) return;
+    element.querySelector("span").style.maxWidth = `${Math.min(660, Math.max(1, viewport.x - 32))}px`;
+    const width = element.offsetWidth, height = element.offsetHeight;
+    let direction = "right", offset = [10, 0];
+    if (point.x + width + 16 > viewport.x) {
+      if (point.x - width - 16 >= 0) { direction = "left"; offset = [-10, 0]; }
+      else {
+        direction = "center";
+        const center = Math.min(viewport.x - width / 2 - 8, Math.max(width / 2 + 8, point.x));
+        offset = [center - point.x, (point.y < height + 20 ? 1 : -1) * (height / 2 + 12)];
+      }
+    }
+    tooltip.options.direction = direction; tooltip.options.offset = L.point(offset); tooltip.update();
+  };
+  map.on("moveend overlayadd", () => markers.forEach(positionPhotoLabel));
   const photoPopup = row => {
     const popup = document.createElement("div");
     const name = document.createElement("strong"); name.textContent = row.dataset.caption?.trim() || row.dataset.filename || "Фотография";
@@ -172,7 +191,7 @@ RESULTS_MAP_JS = r"""
       if (row.dataset.photoId !== event.detail.photoId) continue;
       row.dataset.caption = event.detail.text;
       const marker = markers.get(row);
-      if (marker) { marker.setTooltipContent(photoLabel(row)); marker.setPopupContent(photoPopup(row)); }
+      if (marker) { marker.setTooltipContent(photoLabel(row)); marker.setPopupContent(photoPopup(row)); positionPhotoLabel(marker); }
     }
   });
 
@@ -228,6 +247,7 @@ RESULTS_MAP_JS = r"""
         row.focus({ preventScroll: true });
       });
       markers.set(row, marker);
+      positionPhotoLabel(marker);
       bounds.extend(point);
       count += 1;
     }

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 const source = readFileSync(new URL("../../lrpl/results_map.py", import.meta.url), "utf8").split('r"""')[1].split('"""')[0];
 let observation, controls, fits = 0;
-const map = { setView() { return this; }, fitBounds() { fits++; }, invalidateSize() {} };
+const map = { setView() { return this; }, fitBounds() { fits++; }, invalidateSize() {}, on() {} };
 const layers = [], labels = [], handlers = {};
 let photoMarker;
 const row = { dataset: { photoId: "photo-1", latitude: "55", longitude: "37", caption: "Название фотографии", photoKey: "12345678", filename: "photo.jpg" },
@@ -26,7 +26,7 @@ vm.runInNewContext(source, {
     layerGroup: () => ({ addTo() { return this; }, clearLayers() {} }),
     latLngBounds: () => bounds(false), circleMarker: () => {
       photoMarker = { ...marker(), addTo() { return this; }, on() { return this; },
-        setTooltipContent(node) { this.caption = node.textContent; }, setPopupContent(node) { this.popup = node; } };
+        getTooltip() { return null; }, setTooltipContent(node) { this.caption = node.textContent; }, setPopupContent(node) { this.popup = node; } };
       return photoMarker;
     },
     geoJSON: (_, options) => {
@@ -53,6 +53,7 @@ assert.equal(overview.disabled, false);
 observation([{ target: row, isIntersecting: true }]);
 assert.equal(labels.at(-1).label.textContent, "Название фотографии");
 assert.equal(labels.at(-1).label.style.maxWidth, "660px");
+assert.equal(labels.at(-1).label.style.width, "max-content");
 handlers["lrpl:caption-saved"]({ detail: { photoId: "photo-1", text: "Новое название <script>" } });
 assert.equal(photoMarker.caption, "Новое название <script>");
 assert.equal(row.dataset.caption, "Новое название <script>");
