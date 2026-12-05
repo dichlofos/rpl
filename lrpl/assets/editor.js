@@ -1,4 +1,4 @@
-import { renderAnnotations, insertNode, hasLabels } from "/assets/annotation-geometry.mjs";
+import { renderAnnotations, insertNode, hasLabels } from "/assets/annotation-geometry.mjs?v=2";
 
 const dialog = document.querySelector("#photo-preview-dialog");
 const q = selector => dialog.querySelector(selector);
@@ -272,7 +272,7 @@ function updateThumbnails(id, document) {
   for (const art of documentRoot.querySelectorAll(".photo-art[data-annotation-photo]")) {
     if (art.dataset.annotationPhoto !== id) continue;
     art.dataset.annotationDoc = JSON.stringify(document);
-    renderAnnotations(art.querySelector("svg"), document);
+    renderAnnotations(art.querySelector("svg"), document, { arrowWeight: 2 });
   }
   for (const warning of documentRoot.querySelectorAll("[data-annotation-warning]")) {
     if (warning.dataset.annotationWarning === id) warning.hidden = hasLabels(document);
@@ -295,7 +295,7 @@ q("[data-editor-save]").addEventListener("click", async () => {
 });
 function paintThumbnails(root) {
   for (const art of root.querySelectorAll(".photo-art[data-annotation-doc]")) {
-    try { renderAnnotations(art.querySelector("svg"), latestDocs.get(art.dataset.annotationPhoto) || JSON.parse(art.dataset.annotationDoc)); } catch (_) { /* A missing annotation must not hide a photo. */ }
+    try { renderAnnotations(art.querySelector("svg"), latestDocs.get(art.dataset.annotationPhoto) || JSON.parse(art.dataset.annotationDoc), { arrowWeight: 2 }); } catch (_) { /* A missing annotation must not hide a photo. */ }
   }
 }
 paintThumbnails(documentRoot);

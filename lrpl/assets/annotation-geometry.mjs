@@ -62,7 +62,7 @@ export function svgNode(tag, attrs = {}, text = null) {
   if (text !== null) node.textContent = text;
   return node;
 }
-export function renderAnnotations(svg, doc, { selected = null, nodeIndex = null, scale = 1, editing = false } = {}) {
+export function renderAnnotations(svg, doc, { selected = null, nodeIndex = null, scale = 1, editing = false, arrowWeight = 1 } = {}) {
   svg.replaceChildren();
   svg.setAttribute("viewBox", `0 0 ${doc.canvas.width} ${doc.canvas.height}`);
   const minimum = Math.min(doc.canvas.width, doc.canvas.height);
@@ -79,8 +79,9 @@ export function renderAnnotations(svg, doc, { selected = null, nodeIndex = null,
         dy: i ? size * 1.2 : 0 }, line)));
       group.append(text);
     } else {
-      const { path, head } = arrowGeometry(element, doc.canvas);
-      const width = minimum * element.width;
+      const displayArrow = { ...element, width: element.width * arrowWeight };
+      const { path, head } = arrowGeometry(displayArrow, doc.canvas);
+      const width = minimum * displayArrow.width;
       for (const [stroke, thickness] of [[outline, width * 1.7], [color, width]]) {
         group.append(svgNode("path", { d: path, fill: "none", stroke, "stroke-width": thickness,
           "stroke-linecap": "round", "stroke-linejoin": "round" }));

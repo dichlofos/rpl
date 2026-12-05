@@ -24,3 +24,27 @@ assert.equal(hasLabels({ elements: [{ type: "arrow" }] }), false);
 assert.equal(hasLabels({ elements: [{ type: "label", text: " \n " }] }), false);
 assert.equal(hasLabels({ elements: [{ type: "label", text: "Перевал" }] }), true);
 console.log("LRPL annotations: spline nodes, scale, degenerate points and labels passed.");
+
+// Thumbnail emphasis changes only the rendered weight and head, never stored geometry.
+const { renderAnnotations } = await import("../../lrpl/assets/annotation-geometry.mjs");
+class Node {
+  constructor(tag) { this.tag = tag; this.attrs = {}; this.children = []; }
+  setAttribute(key, value) { this.attrs[key] = value; }
+  append(...nodes) { this.children.push(...nodes); }
+  replaceChildren() { this.children = []; }
+}
+globalThis.document = { createElementNS: (_, tag) => new Node(tag) };
+const doc = { canvas, elements: [{ ...arrow, id: "arrow", type: "arrow", style: "white-arrow" }] };
+const original = JSON.stringify(doc);
+const normal = new Node("svg"), thumb = new Node("svg");
+renderAnnotations(normal, doc);
+renderAnnotations(thumb, doc, { arrowWeight: 2 });
+const normalParts = normal.children[0].children, thumbParts = thumb.children[0].children;
+assert.equal(thumbParts[0].attrs.d, normalParts[0].attrs.d);
+assert.equal(thumbParts[1].attrs.d, normalParts[1].attrs.d);
+assert.equal(thumbParts[0].attrs["stroke-width"], 2 * normalParts[0].attrs["stroke-width"]);
+assert.equal(thumbParts[1].attrs["stroke-width"], 2 * normalParts[1].attrs["stroke-width"]);
+assert.notEqual(thumbParts[2].attrs.points, normalParts[2].attrs.points);
+assert.equal(JSON.stringify(doc), original);
+delete globalThis.document;
+console.log("LRPL thumbnails: doubled arrow weight without modifying geometry or saved annotations passed.");
