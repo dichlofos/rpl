@@ -92,6 +92,15 @@ export function renderAnnotations(svg, doc, { selected = null, nodeIndex = null,
         "stroke-width": Math.max(width * 3, 14 / scale), "pointer-events": "stroke" }));
     }
     svg.append(group);
+    if (element.type === "label" && element.text.trim()) {
+      // Measure the actual SVG text, including alignment and explicit line breaks.
+      const box = group.querySelector("text").getBBox();
+      const size = minimum * element.size, padX = size * .18, padY = size * .12;
+      if (box.width > 0 && box.height > 0) group.prepend(svgNode("rect", {
+        x: box.x - padX, y: box.y - padY, width: box.width + 2 * padX, height: box.height + 2 * padY,
+        rx: size * .12, fill: "#707070", "fill-opacity": .55,
+      }));
+    }
     if (editing && selected === element.id) {
       if (element.type === "arrow") element.points.forEach((p, i) => {
         const circle = svgNode("circle", { cx: p[0] * doc.canvas.width, cy: p[1] * doc.canvas.height,

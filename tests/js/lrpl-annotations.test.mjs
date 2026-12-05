@@ -32,6 +32,9 @@ class Node {
   setAttribute(key, value) { this.attrs[key] = value; }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren() { this.children = []; }
+  prepend(node) { this.children.unshift(node); }
+  querySelector(tag) { return this.children.find(node => node.tag === tag); }
+  getBBox() { return { x: Number(this.attrs.x), y: Number(this.attrs.y) - 20, width: 120, height: 20 }; }
 }
 globalThis.document = { createElementNS: (_, tag) => new Node(tag) };
 const doc = { canvas, elements: [{ ...arrow, id: "arrow", type: "arrow", style: "white-arrow" }] };
@@ -48,3 +51,24 @@ assert.notEqual(thumbParts[2].attrs.points, normalParts[2].attrs.points);
 assert.equal(JSON.stringify(doc), original);
 delete globalThis.document;
 console.log("LRPL thumbnails: doubled arrow weight without modifying geometry or saved annotations passed.");
+
+globalThis.document = { createElementNS: (_, tag) => new Node(tag) };
+const labelDoc = { canvas, elements: [{ id: "label", type: "label", text: "Перевал\nЛедник",
+  position: [.2, .3], anchor: "start", style: "light-label", size: .04 }] };
+const labelBefore = JSON.stringify(labelDoc), labelSvg = new Node("svg");
+renderAnnotations(labelSvg, labelDoc);
+const [background, text] = labelSvg.children[0].children;
+assert.equal(background.tag, "rect");
+assert.equal(text.tag, "text");
+assert.equal(background.attrs.fill, "#707070");
+assert.equal(background.attrs["fill-opacity"], .55);
+assert.ok(background.attrs.rx > 0);
+assert.ok(background.attrs.width > text.getBBox().width);
+assert.ok(background.attrs.height > text.getBBox().height);
+assert.equal(text.children.length, 2);
+assert.equal(JSON.stringify(labelDoc), labelBefore);
+labelDoc.elements[0].text = " ";
+renderAnnotations(labelSvg, labelDoc);
+assert.equal(labelSvg.children[0].children.length, 1);
+delete globalThis.document;
+console.log("LRPL labels: padded rounded translucent backdrop, multiline text and empty labels passed.");

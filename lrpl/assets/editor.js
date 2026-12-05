@@ -1,4 +1,4 @@
-import { renderAnnotations, insertNode, hasLabels } from "/assets/annotation-geometry.mjs?v=2";
+import { renderAnnotations, insertNode, hasLabels } from "/assets/annotation-geometry.mjs?v=3";
 
 const dialog = document.querySelector("#photo-preview-dialog");
 const q = selector => dialog.querySelector(selector);
@@ -303,3 +303,9 @@ new MutationObserver(records => {
   for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1) paintThumbnails(node);
 }).observe(documentRoot.body, { childList: true, subtree: true });
 dialog.dataset.editorReady = "true";
+
+// Font loading can change glyph metrics after the first SVG measurement.
+document.fonts.addEventListener("loadingdone", () => {
+  if (dialog.open && doc) draw(false);
+  paintThumbnails(documentRoot);
+});
