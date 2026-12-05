@@ -6,7 +6,16 @@ const geometry = arrowGeometry(arrow, canvas);
 assert.ok(geometry.path.startsWith("M 120 640 C "));
 assert.equal(geometry.path.split(" C ").length, 3);
 assert.equal(geometry.path.includes("480 240"), true);
-const centroid = head => head[0].map((_, k) => head.reduce((sum, p) => sum + p[k], 0) / 3);
+const centroid = head => {
+  // Translate first to avoid cancellation at large canvas coordinates.
+  const local = head.map(p => p.map((v, k) => v - head[0][k]));
+  let area = 0, x = 0, y = 0;
+  for (let i = 0; i < local.length; i++) {
+    const a = local[i], b = local[(i + 1) % local.length], cross = a[0] * b[1] - b[0] * a[1];
+    area += cross; x += (a[0] + b[0]) * cross; y += (a[1] + b[1]) * cross;
+  }
+  return [head[0][0] + x / (3 * area), head[0][1] + y / (3 * area)];
+};
 centroid(geometry.head).forEach((value, k) => assert.ok(Math.abs(value - [960, 80][k]) < 1e-8));
 assert.ok(!/NaN|Infinity/.test(geometry.path));
 const numbers = path => path.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g).map(Number);
@@ -75,10 +84,13 @@ delete globalThis.document;
 console.log("LRPL labels: padded rounded translucent backdrop, multiline text and empty labels passed.");
 
 // Every arrow type/direction covers the round cap, including emphasized thumbnails.
-const inside = (p, triangle) => {
-  const cross = (a, b) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
-  const signs = triangle.map((a, i) => cross(a, triangle[(i + 1) % 3]));
-  return signs.every(v => v >= -1e-8) || signs.every(v => v <= 1e-8);
+const inside = (p, polygon) => {
+  let result = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i], b = polygon[j];
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) result = !result;
+  }
+  return result;
 };
 for (const line_type of ["straight", "polyline", "smooth"]) {
   for (const end of [[.8, .5], [.2, .5], [.5, .2], [.5, .8], [.8, .8]]) {
@@ -96,3 +108,11 @@ for (const line_type of ["straight", "polyline", "smooth"]) {
   }
 }
 console.log("LRPL arrowheads: centered over endpoints and cover round caps for all line types and thumbnail weights passed.");
+
+assert.equal(geometry.head.length, 4);
+const turns = geometry.head.map((p, i, all) => {
+  const a = all[(i + 1) % all.length], b = all[(i + 2) % all.length];
+  return (a[0] - p[0]) * (b[1] - a[1]) - (a[1] - p[1]) * (b[0] - a[0]);
+});
+assert.ok(turns.some(v => v < 0) && turns.some(v => v > 0));
+console.log("LRPL arrowheads: concave four-point dart with rear V-notch passed.");

@@ -1,4 +1,4 @@
-import { svgNode } from "./annotation-geometry.mjs?v=arrow-center-1";
+import { svgNode } from "./annotation-geometry.mjs?v=arrow-dart-1";
 export const captionId = "__caption__";
 export const defaultCaption = () => ({ text: "", dock: "bottom-left", position: [0, 0], style: "light-label", size: .04 });
 export const hasCaption = doc => !!doc.caption?.text.trim();
