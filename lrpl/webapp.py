@@ -1291,7 +1291,7 @@ def day_navigation(state, table_results, result_page, show_hidden=False, show_fr
         cells.append(
             f'<td><a href="/?page={number}{hidden_query}#days"{current}>{label}</a>'
             f'<span class="muted"> {esc(dates_label)} · фото: {visible_counts[day]}'
-            f" / {len(items)}</span></td>"
+            f" / {len(items)} · в отчёте: {sum(item.get('included_in_report', False) for item in items)}</span></td>"
         )
     rows = []
     for row in range(min(5, len(cells))):
@@ -1305,7 +1305,7 @@ def day_navigation(state, table_results, result_page, show_hidden=False, show_fr
         )
     return (
         '<nav class="day-navigation" aria-label="Дни путешествия">'
-        "<table><caption>Фотографии по дням: показано / всего</caption><tbody>"
+        "<table><caption>Фотографии по дням: показано / всего · в отчёте</caption><tbody>"
         + "".join(rows)
         + "</tbody></table></nav>"
     )

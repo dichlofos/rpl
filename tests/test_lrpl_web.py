@@ -842,3 +842,20 @@ def test_frozen_photo_stays_on_map_and_persists(tmp_path):
     assert not state.results[0]["frozen"]
     assert index.frozen_photos(state.batch_id) == set()
     index.close()
+
+
+def test_day_navigation_counts_report_photos_including_hidden_and_frozen(tmp_path):
+    from lrpl.webapp import day_navigation
+
+    state = AppState(tmp_path, [], [])
+    state.results = [
+        {"logical_day": 1, "included_in_report": True, "hidden": True},
+        {"logical_day": 1, "included_in_report": True, "frozen": True},
+        {"logical_day": 1, "included_in_report": False},
+        {"logical_day": 2, "included_in_report": False},
+        {"logical_day": None, "included_in_report": True},
+    ]
+    rendered = day_navigation(state, [state.results[2], state.results[3]], 1)
+    assert "фото: 1 / 3 · в отчёте: 2" in rendered
+    assert "фото: 1 / 1 · в отчёте: 0" in rendered
+    assert "фото: 0 / 1 · в отчёте: 1" in rendered
