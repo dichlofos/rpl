@@ -448,7 +448,7 @@ def test_day_navigation_columns_and_unassigned(tmp_path):
 
     state = AppState(tmp_path, [], [])
     state.results = [{"logical_day": day, "captured_at": None} for day in range(1, 13)]
-    rendered = day_navigation(state, state.results, 6)
+    rendered = day_navigation(state, 6)
     parser = Rows()
     parser.feed(rendered)
     assert parser.rows == [
@@ -461,7 +461,7 @@ def test_day_navigation_columns_and_unassigned(tmp_path):
     assert 'href="/?page=6#days" aria-current="page">День 06' in rendered
     assert "Без дня" not in rendered
     state.results.append({"logical_day": None, "captured_at": None})
-    assert 'href="/?page=13#days">Без дня' in day_navigation(state, state.results, 1)
+    assert 'href="/?page=13#days">Без дня' in day_navigation(state, 1)
 
 
 def test_all_photos_of_day_share_one_page(tmp_path):
@@ -533,7 +533,7 @@ def test_local_days_separate_tracks_starting_on_same_utc_date(tmp_path):
     ]
     from lrpl.webapp import day_navigation
 
-    navigation = day_navigation(state, state.results, 1)
+    navigation = day_navigation(state, 1)
     assert "19.07" in navigation and "18.07" not in navigation
     resumed = AppState(tmp_path, photos, [], index=index)
     resumed.client = LocalDaysCenter()
