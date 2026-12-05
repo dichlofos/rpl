@@ -1,4 +1,4 @@
-import { renderAnnotations, insertNode, pruneEmptyLabels, isShortArrow } from "/assets/annotation-geometry.mjs?v=empty-labels-1";
+import { renderAnnotations, insertNode, pruneEmptyLabels, isShortArrow, annotationSignature } from "/assets/annotation-geometry.mjs?v=clean-baseline-1";
 import { captionId, defaultCaption, hasCaption, renderPhotoCaption, snapCaption } from "/assets/photo-caption.mjs?v=3";
 
 const dialog = document.querySelector("#photo-preview-dialog");
@@ -12,12 +12,7 @@ let tool = "select", history = [], future = [], zoom = 1, scale = 1, gesture = n
 let busy = false, loading = false, sourceChanged = false, pan = false, space = false, generation = 0, lastTap = null;
 const clone = value => JSON.parse(JSON.stringify(value));
 const selectedElement = () => selected === captionId ? doc?.caption : doc?.elements.find(e => e.id === selected);
-const dirty = () => {
-  if (!doc) return false;
-  // An untouched blank draft is not a meaningful unsaved change.
-  const comparison = { ...doc }; pruneEmptyLabels(comparison);
-  return JSON.stringify(comparison) !== saved;
-};
+const dirty = () => !!doc && annotationSignature(doc) !== saved;
 function checkpoint(before = doc) {
   history.push(clone(before));
   if (history.length > 100) history.shift();
@@ -49,7 +44,7 @@ function draw(updateProperties = true) {
   q("[data-editor-undo]").disabled = !history.length || busy || loading;
   q("[data-editor-redo]").disabled = !future.length || busy || loading;
   q("[data-editor-delete]").disabled = !selected || selected === captionId || busy || loading;
-  q("[data-editor-save]").disabled = busy || loading || (sourceChanged && !dirty());
+  q("[data-editor-save]").disabled = busy || loading;
   if (updateProperties) {
     properties();
     q("[data-photo-caption]").value = doc.caption.text;
@@ -114,11 +109,11 @@ async function openEditor(link) {
     if (!response.ok) throw new Error(data.error || "Не удалось прочитать аннотации");
     if (attempt !== generation || !dialog.open) return;
     doc = data.document; doc.caption ||= defaultCaption(); captionContext = data.display; revision = data.revision; source = data.source; sourceChanged = data.source_changed;
-    saved = JSON.stringify(doc);
     if (sourceChanged) {
       status.textContent = "Фото изменилось. Проверьте расположение подписей перед сохранением.";
       doc = { ...doc, ...source };
     } else status.textContent = "";
+    saved = annotationSignature(doc);
     image.src = `/editor-image/${photoId}`; image.alt = link.dataset.filename || "";
     zoom = 1; viewport.scrollLeft = 0; viewport.scrollTop = 0;
     loading = false; resize(); draw();
@@ -333,7 +328,7 @@ q("[data-editor-save]").addEventListener("click", async () => {
       body: JSON.stringify({ revision, document: doc }) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Не удалось сохранить");
-    doc = data.document; captionContext = data.display; revision = data.revision; sourceChanged = false; saved = JSON.stringify(doc);
+    doc = data.document; captionContext = data.display; revision = data.revision; sourceChanged = false; saved = annotationSignature(doc);
     updateThumbnails(photoId, doc, captionContext); status.textContent = "Сохранено локально";
   } catch (error) { status.textContent = `${error.message} Правки остаются в окне редактора.`; }
   finally { busy = false; draw(false); }

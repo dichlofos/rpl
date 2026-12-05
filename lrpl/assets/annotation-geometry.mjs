@@ -65,6 +65,11 @@ export function isShortArrow(element, canvas, scale, minimumPixels = 8) {
 export function pruneEmptyLabels(doc, selected = null) {
   doc.elements = doc.elements.filter(element => element.type !== "label" || element.id === selected || element.text.trim());
 }
+export function annotationSignature(doc) {
+  const comparison = { ...doc };
+  pruneEmptyLabels(comparison);
+  return JSON.stringify(comparison);
+}
 export function hasLabels(doc) {
   return doc.elements.some(e => e.type === "label" && e.text.trim());
 }

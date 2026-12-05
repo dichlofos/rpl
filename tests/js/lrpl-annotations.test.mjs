@@ -138,3 +138,16 @@ assert.equal(isShortArrow(almostClick, canvas, 2), false);
 assert.equal(isShortArrow({ points: [[0, 0], [8 / canvas.width, 0]] }, canvas, 1), false);
 assert.equal(isShortArrow({ points: [[.5, .5], [.5, .5]] }, canvas, 12), true);
 console.log("LRPL arrow creation: sub-8-screen-pixel gestures ignored consistently across zoom levels passed.");
+
+const { annotationSignature } = await import("../../lrpl/assets/annotation-geometry.mjs");
+const legacyDoc = { elements: [{ id: "old-empty", type: "label", text: " \n " }], caption: { text: "" } };
+const initialSignature = annotationSignature(legacyDoc);
+const editorDoc = JSON.parse(JSON.stringify(legacyDoc));
+pruneEmptyLabels(editorDoc);
+assert.equal(annotationSignature(editorDoc), initialSignature);
+editorDoc.elements.push({ id: "new-draft", type: "label", text: "" });
+assert.equal(annotationSignature(editorDoc), initialSignature);
+editorDoc.caption.text = "Настоящая правка";
+assert.notEqual(annotationSignature(editorDoc), initialSignature);
+assert.equal(legacyDoc.elements.length, 1);
+console.log("LRPL dirty state: initial cleanup and empty drafts are clean; real edits are dirty passed.");
