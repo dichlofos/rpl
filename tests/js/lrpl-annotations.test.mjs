@@ -6,7 +6,8 @@ const geometry = arrowGeometry(arrow, canvas);
 assert.ok(geometry.path.startsWith("M 120 640 C "));
 assert.equal(geometry.path.split(" C ").length, 3);
 assert.equal(geometry.path.includes("480 240"), true);
-assert.deepEqual(geometry.head[0], [960, 80]);
+const centroid = head => head[0].map((_, k) => head.reduce((sum, p) => sum + p[k], 0) / 3);
+centroid(geometry.head).forEach((value, k) => assert.ok(Math.abs(value - [960, 80][k]) < 1e-8));
 assert.ok(!/NaN|Infinity/.test(geometry.path));
 const numbers = path => path.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g).map(Number);
 const scaled = arrowGeometry(arrow, { width: 2400, height: 1600 });
@@ -72,3 +73,26 @@ renderAnnotations(labelSvg, labelDoc);
 assert.equal(labelSvg.children[0].children.length, 1);
 delete globalThis.document;
 console.log("LRPL labels: padded rounded translucent backdrop, multiline text and empty labels passed.");
+
+// Every arrow type/direction covers the round cap, including emphasized thumbnails.
+const inside = (p, triangle) => {
+  const cross = (a, b) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  const signs = triangle.map((a, i) => cross(a, triangle[(i + 1) % 3]));
+  return signs.every(v => v >= -1e-8) || signs.every(v => v <= 1e-8);
+};
+for (const line_type of ["straight", "polyline", "smooth"]) {
+  for (const end of [[.8, .5], [.2, .5], [.5, .2], [.5, .8], [.8, .8]]) {
+    for (const weight of [1, 2]) {
+      const sample = { ...arrow, line_type, points: [[.4, .4], [.5, .5], end], width: arrow.width * weight };
+      if (line_type === "straight") sample.points = [sample.points[0], end];
+      const head = arrowGeometry(sample, canvas).head, endpoint = [end[0] * canvas.width, end[1] * canvas.height];
+      centroid(head).forEach((value, k) => assert.ok(Math.abs(value - endpoint[k]) < 1e-8));
+      const radius = Math.min(canvas.width, canvas.height) * sample.width * .85;
+      for (let i = 0; i < 16; i++) {
+        const angle = 2 * Math.PI * i / 16;
+        assert.ok(inside([endpoint[0] + radius * Math.cos(angle), endpoint[1] + radius * Math.sin(angle)], head));
+      }
+    }
+  }
+}
+console.log("LRPL arrowheads: centered over endpoints and cover round caps for all line types and thumbnail weights passed.");

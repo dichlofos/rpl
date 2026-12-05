@@ -32,8 +32,10 @@ export function arrowGeometry(element, canvas) {
   if (length < 1e-8) { tangent = subtract(end, points.at(-2)); length = Math.hypot(...tangent); }
   const unit = tangent.map(v => v / length);
   const size = Math.min(canvas.width, canvas.height) * element.width * 4;
-  const base = end.map((v, i) => v - unit[i] * size);
-  return { path, head: [end, [base[0] - unit[1] * size * .45, base[1] + unit[0] * size * .45],
+  // Place the triangle's centroid over the line endpoint, covering its round cap.
+  const tip = end.map((v, i) => v + unit[i] * size * 2 / 3);
+  const base = end.map((v, i) => v - unit[i] * size / 3);
+  return { path, head: [tip, [base[0] - unit[1] * size * .45, base[1] + unit[0] * size * .45],
     [base[0] + unit[1] * size * .45, base[1] - unit[0] * size * .45]] };
 }
 function subtract(a, b) { return a.map((v, i) => v - b[i]); }
