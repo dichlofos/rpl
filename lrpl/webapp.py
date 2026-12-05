@@ -714,6 +714,8 @@ def page(state, result_page=1):
 body{{font:15px system-ui,sans-serif;margin:0;background:#f4f5f7;color:#20242a}}
 main{{max-width:none;margin:0;padding:28px}}h1,h2{{margin:.2em 0 .7em}}
 .card{{background:white;border:1px solid #d9dde3;border-radius:10px;padding:20px;margin:16px 0}}
+.setup-layout{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:16px 0;align-items:start}}
+.setup-layout>.card{{min-width:0;margin:0;overflow-wrap:anywhere;overflow-x:auto}}
 label{{display:block;margin:10px 0 4px}}input,select,button{{font:inherit;padding:8px}}
 input[type=text],input[type=password],select{{box-sizing:border-box;width:100%;max-width:680px}}
 button{{margin-top:14px;cursor:pointer}}table{{width:100%;border-collapse:collapse}}
@@ -752,6 +754,7 @@ summary{{cursor:pointer;color:#1455a8;padding:6px 0}}
 .member img{{display:block;width:230px;height:170px;object-fit:contain;background:#17191c;border-radius:6px}}
 .member form{{margin:0}}.member button{{margin-top:6px}}small{{display:block}}
 @media(max-width:1100px){{.results-layout{{display:flex;flex-direction:column}}.map-panel{{order:-1;width:100%;height:320px;min-height:0;margin-bottom:16px;position:sticky;top:0;z-index:20}}}}
+@media(max-width:900px){{.setup-layout{{grid-template-columns:minmax(0,1fr)}}}}
 </style></head><body><main><h1>LRPL</h1>
 <p class="muted">Каталог: <code>{esc(state.photo_root)}</code> · JPEG: {len(state.photos)} · ошибок: {len(state.failures)}</p>
 {error}{content}</main>
@@ -831,8 +834,10 @@ def workspace(state, result_page=1):
             '<p><a href="#days">Логические дни</a> · <a href="#similarity">Похожие кадры</a></p>'
         )
     return (
-        report_form
+        '<div class="setup-layout">'
+        + report_form
         + calibration
+        + "</div>"
         + navigation
         + results_table(state, result_page)
         + similarity_panel(state)
