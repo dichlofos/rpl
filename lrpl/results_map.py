@@ -57,9 +57,6 @@ RESULTS_MAP_JS = r"""
       event.target.form.requestSubmit();
       return;
     }
-    if (event.target.matches('.inclusion-form input[type="checkbox"]')) {
-      event.target.form.requestSubmit();
-    }
   });
   document.addEventListener("submit", event => {
     const form = event.target;

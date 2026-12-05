@@ -911,7 +911,7 @@ def page(state, result_page=1, show_hidden=False):
     )
     map_scripts = (
         '<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script defer src="/assets/results-map.js?v=hidden-photos-1"></script>'
+        '<script defer src="/assets/results-map.js?v=photo-toggles-1"></script>'
         if state.client is not None
         else ""
     )
@@ -945,6 +945,15 @@ code{{font-size:13px}}.summary span{{display:inline-block;margin-right:18px}}
 .day-form small{{grid-column:1 / -1}}
 .day-confirmed{{color:#176b34;font-weight:600}}
 .photo-details{{display:flex;flex-direction:column;gap:6px;min-height:200px;overflow-wrap:anywhere}}
+.photo-toggles{{display:flex;gap:6px;align-items:center;white-space:nowrap}}
+.photo-toggles form{{margin:0}}
+.photo-toggles .photo-toggle{{margin:0;padding:4px 10px;border:1px solid;border-radius:5px;font-size:14px}}
+.report-toggle{{color:#166534;background:#f0fdf4;border-color:#16a34a}}
+.report-toggle[aria-pressed="true"]{{background:#15803d;color:white}}
+.hide-toggle{{color:#991b1b;background:#fef2f2;border-color:#dc2626}}
+.hide-toggle[aria-pressed="true"]{{background:#b91c1c;color:white}}
+.photo-toggle:hover{{filter:brightness(.94)}}
+.photo-toggle:focus-visible{{outline:2px solid #2563eb;outline-offset:2px}}
 .photo-details .day-control{{margin-top:auto}}
 .day-control .day-form{{width:max-content}}
 .result-row.selected-photo .result-thumb{{outline:3px solid #1769d2;outline-offset:2px}}
@@ -1114,12 +1123,11 @@ def similarity_panel(state):
 
 
 def inclusion_form(state, photo_id, included, result_page=1):
-    checked = " checked" if included else ""
     return f"""<form class="inclusion-form" method="post" action="/set-inclusion">{csrf(state)}
 <input type="hidden" name="photo_id" value="{esc(photo_id)}">
 <input type="hidden" name="return_page" value="{result_page}">
-<label><input type="checkbox" name="included_in_report" value="1"{checked}> Включена в отчёт</label>
-<noscript><button type="submit">Сохранить выбор</button></noscript></form>"""
+<input type="hidden" name="included_in_report" value="{0 if included else 1}">
+<button class="photo-toggle report-toggle" type="submit" aria-pressed="{str(included).lower()}">В отчёт</button></form>"""
 
 
 def visibility_form(state, photo_id, hidden, result_page=1, show_hidden=False):
@@ -1128,7 +1136,7 @@ def visibility_form(state, photo_id, hidden, result_page=1, show_hidden=False):
 <input type="hidden" name="return_page" value="{result_page}">
 <input type="hidden" name="show_hidden" value="{int(show_hidden)}">
 <input type="hidden" name="hidden" value="{0 if hidden else 1}">
-<button type="submit">{"Вернуть фото" if hidden else "Скрыть фото"}</button></form>"""
+<button class="photo-toggle hide-toggle" type="submit" aria-pressed="{str(hidden).lower()}">{"Вернуть фото" if hidden else "Скрыть"}</button></form>"""
 
 
 def photo_art(state, photo_id, filename, image_class=""):
@@ -1187,7 +1195,7 @@ def similarity_cards(state, stacks, show_hidden=False, result_page=1):
 <input type="hidden" name="stack_id" value="{esc(stack["id"])}">
 <input type="hidden" name="photo_id" value="{esc(member["id"])}">
 <button type="submit">Оставить этот кадр</button></form>
-{inclusion_form(state, member["id"], inclusions.get(member["id"], False))}{visibility_form(state, member["id"], member["id"] in hidden_ids, result_page, show_hidden)}</div>"""
+<div class="photo-toggles">{inclusion_form(state, member["id"], inclusions.get(member["id"], False), result_page)}{visibility_form(state, member["id"], member["id"] in hidden_ids, result_page, show_hidden)}</div></div>"""
             )
         decision = {
             "pending": "требует решения",
@@ -1384,9 +1392,10 @@ def results_table(state, result_page=1, show_hidden=False):
             + f'<small><span class="{esc(item["status"])}">{esc(item["status"])}</span>'
             f' · <span class="muted">{esc(reason)}</span></small>'
             f"<div>{coordinate_cell}</div>"
+            f'<div class="photo-toggles">'
             f"{inclusion_form(state, item['id'], item.get('included_in_report', False), result_page)}"
             f"{visibility_form(state, item['id'], item.get('hidden', False), result_page, show_hidden)}"
-            f'<div class="day-control"><small>День</small>{day_form}</div>'
+            f'</div><div class="day-control"><small>День</small>{day_form}</div>'
             f"</div></td></tr>"
             f'<tr class="similarity-row" data-stack-id="{esc(stack["id"]) if stack else ""}"><td colspan="2">{similarity}</td></tr>'
         )

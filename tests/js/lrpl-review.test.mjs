@@ -80,11 +80,6 @@ assert.deepEqual(scrolls, [0]);
 console.log("LRPL day confirmation: page field and photo position restoration passed.");
 
 let submitted = false;
-handlers.change({ target: {
-  matches: selector => selector === '.inclusion-form input[type="checkbox"]',
-  form: { requestSubmit: () => submitted = true },
-} });
-assert.equal(submitted, true);
 handlers.submit({ target: {
   action: "http://127.0.0.1:8123/set-inclusion",
   elements: { photo_id: { value: "photo-one" }, return_page: pageInput },
@@ -92,7 +87,7 @@ handlers.submit({ target: {
   append: () => {},
 } });
 assert.equal(JSON.parse(stored).photo, "photo-one");
-console.log("LRPL report inclusion: checkbox submission and position preservation passed.");
+console.log("LRPL report inclusion: button submission and position preservation passed.");
 
 const matchButton = { disabled: false, textContent: "Привязать фотографии" };
 let prevented = 0;

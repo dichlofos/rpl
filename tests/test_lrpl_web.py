@@ -204,7 +204,7 @@ def test_state_suggests_offset_and_sends_normalized_utc(tmp_path):
     assert "18.07 12:05:00 +3" in rendered
     assert "12:05:00.000" not in rendered
     assert 'id="results-map"' in rendered
-    assert 'src="/assets/results-map.js?v=hidden-photos-1"' in rendered
+    assert 'src="/assets/results-map.js?v=photo-toggles-1"' in rendered
     assert 'data-latitude="50.00000000"' in rendered
     assert (
         'href="https://nakarte.me/#m=17/50.000000/80.000000&amp;l=O'
@@ -364,7 +364,9 @@ def test_report_inclusion_survives_calibration_and_similarity(tmp_path):
     assert not state.results[0]["included_in_report"]
     state.set_report_inclusion(photo_id, True)
     assert state.client.batch["photos"][0]["included_in_report"] is True
-    assert 'name="included_in_report" value="1" checked' in results_table(state)
+    assert 'class="photo-toggle report-toggle" type="submit" aria-pressed="true"' in results_table(
+        state
+    )
     state.match({"0": "-03:00"}, 900)
     state._analyze_similarity()
     assert state.results[0]["included_in_report"] is True
