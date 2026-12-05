@@ -105,6 +105,16 @@ class CenterClient:
             results.extend(response["results"])
         return results
 
+    def confirm_photo_days(self, report_id, client_id, photos):
+        report_id = quote(str(report_id), safe="")
+        response = self.request(
+            f"api/reports/{report_id}/confirm-photo-days/",
+            payload={"client_id": client_id, "photos": photos},
+        )
+        if response.get("confirmed") != len(photos):
+            raise CenterError("Центр подтвердил не все дни фотографий. Повторите подтверждение.")
+        return response["confirmed"]
+
     def register_photo_batch(self, report_id, client_id, name, calibration, photos):
         report_id = quote(str(report_id), safe="")
         combined = {"batch": None, "photos": []}

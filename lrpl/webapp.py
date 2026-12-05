@@ -596,11 +596,20 @@ class AppState:
 
     def confirm_days(self):
         assigned = [item for item in self.results if item["logical_day"] is not None]
-        for item in assigned:
-            item["day_confirmed"] = True
-        assignments = {item["id"]: (item["logical_day"], True) for item in assigned}
-        self.index.save_day_assignments(self.batch_id, assignments)
-        self._sync_results(assigned)
+        pending = [item for item in assigned if not item["day_confirmed"]]
+        for start in range(0, len(pending), 10_000):
+            chunk = pending[start : start + 10_000]
+            self.client.confirm_photo_days(
+                self.selected_report_id,
+                self.batch_id,
+                [{"client_id": item["id"], "logical_day": item["logical_day"]} for item in chunk],
+            )
+            self.index.save_day_assignments(
+                self.batch_id,
+                {item["id"]: (item["logical_day"], True) for item in chunk},
+            )
+            for item in chunk:
+                item["day_confirmed"] = True
         return len(assigned)
 
     def _sync_results(self, results, *, batch_id=None, report_id=None, offsets=None):
@@ -859,7 +868,7 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script src="/assets/results-map.js?v=live-progress-1"></script>'
+        '<script src="/assets/results-map.js?v=confirm-days-1"></script>'
         if state.client is not None
         else ""
     )

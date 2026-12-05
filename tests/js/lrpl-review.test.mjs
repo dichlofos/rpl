@@ -160,3 +160,16 @@ assert.equal(polls[0].delay, 1000);
 await polls[0].callback();
 assert.equal(reloaded, true);
 console.log("LRPL live progress: photo counts, one-second polling and completion passed.");
+
+const confirmButton = { disabled: false };
+const confirmEvent = {
+  target: { action: "http://127.0.0.1:8123/confirm-days", querySelector: () => confirmButton },
+  preventDefault: () => prevented++,
+};
+handlers.submit(confirmEvent);
+assert.equal(confirmButton.disabled, true);
+assert.equal(confirmButton.textContent, "Подтверждаем дни…");
+const preventedBefore = prevented;
+handlers.submit(confirmEvent);
+assert.equal(prevented, preventedBefore + 1);
+console.log("LRPL day confirmation: busy label and duplicate prevention passed.");

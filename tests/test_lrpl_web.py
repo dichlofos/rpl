@@ -82,6 +82,10 @@ class FakeCenter:
             for item in items
         ]
 
+    def confirm_photo_days(self, report_id, client_id, photos):
+        self.confirmed_days = photos
+        return len(photos)
+
     def register_photo_batch(self, report_id, client_id, name, calibration, photos):
         self.batch = {
             "report_id": report_id,
@@ -197,7 +201,7 @@ def test_state_suggests_offset_and_sends_normalized_utc(tmp_path):
     assert "18.07 12:05:00 +3" in rendered
     assert "12:05:00.000" not in rendered
     assert 'id="results-map"' in rendered
-    assert 'src="/assets/results-map.js?v=live-progress-1"' in rendered
+    assert 'src="/assets/results-map.js?v=confirm-days-1"' in rendered
     assert 'data-latitude="50.00000000"' in rendered
     assert (
         'href="https://nakarte.me/#m=17/50.000000/80.000000&amp;l=O'
@@ -668,3 +672,44 @@ def test_progress_polling_is_allowed_by_page_security_policy():
     assert directives["connect-src"] == "'self'"
     assert directives["default-src"] == "'none'"
     assert headers["Cache-Control"] == "no-store"
+
+
+def test_confirm_days_sends_only_pending_days_and_preserves_retry(tmp_path):
+    make_jpeg(tmp_path / "photo.jpg")
+    index = LocalIndex(tmp_path / "state" / "lrpl.sqlite3")
+    photos, _ = index.scan(tmp_path)
+    state = AppState(tmp_path, photos, [], index=index)
+    state.client = FakeCenter()
+    state.reports = [{"id": "report-1", "name": "Trip", "track_count": 1}]
+    state.select_report("report-1")
+    state.match({"0": "-03:00"}, 900)
+    before = dict(state.results[0])
+
+    def failed(*args):
+        raise ValueError("Offline")
+
+    state.client.confirm_photo_days = failed
+    with pytest.raises(ValueError, match="Offline"):
+        state.confirm_days()
+    assert state.results[0] == before
+    assert not index.day_assignments(tmp_path, "report-1")[photos[0].id][1]
+    calls = []
+    state.client.confirm_photo_days = lambda *args: calls.append(args)
+    state.client.register_photo_batch = lambda *args: pytest.fail("Must not resend photo metadata")
+    assert state.confirm_days() == 1
+    assert len(calls) == 1
+    assert calls[0][2] == [{"client_id": photos[0].id, "logical_day": 1}]
+    assert state.results[0] == {**before, "day_confirmed": True}
+    assert state.confirm_days() == 1
+    assert len(calls) == 1
+    index.close()
+
+
+def test_center_confirmation_uses_compact_endpoint():
+    opener = FakeOpener([{"confirmed": 1}])
+    client = CenterClient("http://127.0.0.1:8000/", "rpl_identifier_secret", opener=opener)
+    photos = [{"client_id": "photo", "logical_day": 2}]
+    assert client.confirm_photo_days("report", "batch", photos) == 1
+    request = opener.requests[0][0]
+    assert request.full_url.endswith("/api/reports/report/confirm-photo-days/")
+    assert json.loads(request.data) == {"client_id": "batch", "photos": photos}

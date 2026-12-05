@@ -280,3 +280,38 @@ def register_photo_batch(user, report, payload):
             for photo in data["photos"]
         ],
     }
+
+
+@transaction.atomic
+def confirm_photo_days(user, report, payload):
+    if not isinstance(payload, dict):
+        raise ValidationError("Ожидается объект JSON.")
+    batch_id = _uuid(payload.get("client_id"), "client_id")
+    photos = payload.get("photos")
+    if not isinstance(photos, list) or not 1 <= len(photos) <= MAX_PHOTOS_PER_REQUEST:
+        raise ValidationError("Ожидается от 1 до 10000 фотографий.")
+    expected = {}
+    for item in photos:
+        if not isinstance(item, dict):
+            raise ValidationError("Некорректная фотография.")
+        client_id = _uuid(item.get("client_id"), "photo.client_id")
+        if client_id in expected:
+            raise ValidationError("Повторяющийся идентификатор фотографии.")
+        expected[client_id] = _integer(
+            item.get("logical_day"), "logical_day", minimum=1, maximum=99
+        )
+    batch = (
+        PhotoBatch.objects.select_for_update()
+        .filter(owner=user, report=report, client_id=batch_id)
+        .first()
+    )
+    if batch is None:
+        raise ValidationError("Пачка фотографий не найдена в этом путешествии.")
+    assets = PhotoAsset.objects.filter(batch=batch, client_id__in=expected)
+    actual = dict(assets.select_for_update().values_list("client_id", "logical_day"))
+    if actual != expected:
+        raise ValidationError(
+            "Дни фотографий в Центре изменились; пересчитайте привязку перед подтверждением."
+        )
+    assets.filter(day_confirmed=False).update(day_confirmed=True)
+    return {"confirmed": len(expected)}

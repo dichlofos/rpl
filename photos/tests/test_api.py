@@ -232,3 +232,57 @@ class PhotoBatchApiTests(TestCase):
         self.assertEqual(first.status_code, 200)
         self.assertEqual(response.status_code, 400)
         self.assertEqual(PhotoBatch.objects.count(), 1)
+
+    def test_confirm_days_updates_only_confirmation_and_is_idempotent(self):
+        self.post(self.payload([self.photo(self.photo_id, included_in_report=True)]), self.token)
+        asset = PhotoAsset.objects.get(client_id=self.photo_id)
+        before = PhotoAsset.objects.filter(pk=asset.pk).values().get()
+        self.url = reverse("photos:confirm-days", args=[self.report.public_id])
+        payload = {
+            "client_id": self.batch_id,
+            "photos": [{"client_id": self.photo_id, "logical_day": 1}],
+        }
+        response = self.post(payload, self.token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["confirmed"], 1)
+        after = PhotoAsset.objects.filter(pk=asset.pk).values().get()
+        self.assertTrue(after.pop("day_confirmed"))
+        before.pop("day_confirmed")
+        self.assertEqual(after, before)
+        self.assertEqual(self.post(payload, self.token).json()["confirmed"], 1)
+
+    def test_confirm_days_rejects_stale_or_missing_photos_atomically(self):
+        self.post(self.payload([self.photo(self.photo_id)]), self.token)
+        self.url = reverse("photos:confirm-days", args=[self.report.public_id])
+        for photos in (
+            [{"client_id": self.photo_id, "logical_day": 2}],
+            [
+                {"client_id": self.photo_id, "logical_day": 1},
+                {"client_id": str(uuid.uuid4()), "logical_day": 1},
+            ],
+            [{"client_id": self.photo_id, "logical_day": 1}] * 2,
+            [{"client_id": self.photo_id, "logical_day": True}],
+            [],
+        ):
+            with self.subTest(photos=photos):
+                self.assertEqual(
+                    self.post(
+                        {"client_id": self.batch_id, "photos": photos}, self.token
+                    ).status_code,
+                    400,
+                )
+                self.assertFalse(PhotoAsset.objects.get(client_id=self.photo_id).day_confirmed)
+
+    def test_confirm_days_requires_owner_and_matching_report(self):
+        self.post(self.payload([self.photo(self.photo_id)]), self.token)
+        self.url = reverse("photos:confirm-days", args=[self.report.public_id])
+        payload = {
+            "client_id": self.batch_id,
+            "photos": [{"client_id": self.photo_id, "logical_day": 1}],
+        }
+        self.assertEqual(self.post(payload).status_code, 401)
+        self.assertEqual(self.post(payload, self.foreign_token).status_code, 403)
+        other = TravelReport.objects.create(name="Other", owner=self.owner, track_group=self.group)
+        self.url = reverse("photos:confirm-days", args=[other.public_id])
+        self.assertEqual(self.post(payload, self.token).status_code, 400)
+        self.assertFalse(PhotoAsset.objects.get(client_id=self.photo_id).day_confirmed)

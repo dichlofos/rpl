@@ -60,11 +60,12 @@ RESULTS_MAP_JS = r"""
   document.addEventListener("submit", event => {
     const form = event.target;
     const action = new URL(event.submitter?.getAttribute("formaction") || form.action, form.action).pathname;
-    if (["/match", "/select-report"].includes(action)) {
+    if (["/match", "/select-report", "/confirm-days"].includes(action)) {
       const button = event.submitter || form.querySelector('button[type="submit"]');
       if (button.disabled) { event.preventDefault(); return; }
       button.disabled = true;
-      button.textContent = action !== "/select-report" ? "Пересчитываем привязку…" : "Открываем путешествие…";
+      button.textContent = action === "/confirm-days" ? "Подтверждаем дни…"
+        : action === "/select-report" ? "Открываем путешествие…" : "Пересчитываем привязку…";
       return;
     }
     if (!["/set-day", "/set-inclusion", "/choose-similar", "/keep-similar"].includes(action)) return;

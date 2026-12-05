@@ -9,5 +9,6 @@ urlpatterns = [
         "reports/<uuid:public_id>/photo-batches/",
         views.register_batch,
         name="register-batch",
-    )
+    ),
+    path("reports/<uuid:public_id>/confirm-photo-days/", views.confirm_days, name="confirm-days"),
 ]
