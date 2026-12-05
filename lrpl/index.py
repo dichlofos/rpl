@@ -18,7 +18,7 @@ from .metadata import (
     read_photo_clock,
 )
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 ANALYSIS_VERSION = f"{DIFFERENCE_HASH_VERSION}|{PERCEPTUAL_HASH_VERSION}|{SHARPNESS_VERSION}"
 
 
@@ -205,6 +205,32 @@ class LocalIndex:
                     PRAGMA user_version = 8;
                     """
                 )
+                version = 8
+            if version == 8:
+                self.connection.executescript(
+                    """
+                    ALTER TABLE batch_photos ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+                    PRAGMA user_version = 9;
+                    """
+                )
+
+    def hidden_photos(self, batch_id):
+        with self.lock:
+            return {
+                row[0]
+                for row in self.connection.execute(
+                    "SELECT photo_id FROM batch_photos WHERE batch_id=? AND hidden=1", (batch_id,)
+                )
+            }
+
+    def set_photo_hidden(self, batch_id, photo_id, hidden):
+        with self.lock, self.connection:
+            cursor = self.connection.execute(
+                "UPDATE batch_photos SET hidden=? WHERE batch_id=? AND photo_id=?",
+                (int(hidden), batch_id, photo_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Фотография не найдена в текущем путешествии.")
 
     def photo_annotation(self, photo_id):
         with self.lock:

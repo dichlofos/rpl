@@ -173,3 +173,29 @@ const preventedBefore = prevented;
 handlers.submit(confirmEvent);
 assert.equal(prevented, preventedBefore + 1);
 console.log("LRPL day confirmation: busy label and duplicate prevention passed.");
+
+// The visibility checkbox submits immediately; later actions preserve the filter and day.
+vm.runInNewContext(source, {
+  document, URL, URLSearchParams,
+  location: { pathname: "/", search: "?page=2&show_hidden=1" },
+  window: { scrollY: 200, requestAnimationFrame: cb => cb(), scrollTo: () => {} },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+});
+submitted = false;
+handlers.change({ target: {
+  matches: selector => selector === '[data-show-hidden]',
+  form: { requestSubmit: () => submitted = true },
+} });
+assert.equal(submitted, true);
+for (const action of ["set-hidden", "set-day", "set-inclusion", "choose-similar"]) {
+  const fields = [];
+  handlers.submit({ target: {
+    action: `http://127.0.0.1:8123/${action}`,
+    elements: { photo_id: { value: "photo-one" }, stack_id: { value: "group" } },
+    closest: () => row,
+    append: field => fields.push(field),
+  } });
+  assert.equal(fields.find(field => field.name === "show_hidden").value, "1");
+  assert.equal(fields.find(field => field.name === "return_page").value, "2");
+}
+console.log("LRPL hidden photos: checkbox submission and filter/day preservation passed.");

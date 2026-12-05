@@ -53,6 +53,10 @@ RESULTS_MAP_JS = r"""
     }
   } catch (_) { /* Storage may be disabled in the browser. */ }
   document.addEventListener("change", event => {
+    if (event.target.matches('[data-show-hidden]')) {
+      event.target.form.requestSubmit();
+      return;
+    }
     if (event.target.matches('.inclusion-form input[type="checkbox"]')) {
       event.target.form.requestSubmit();
     }
@@ -60,6 +64,11 @@ RESULTS_MAP_JS = r"""
   document.addEventListener("submit", event => {
     const form = event.target;
     const action = new URL(event.submitter?.getAttribute("formaction") || form.action, form.action).pathname;
+    if (["/set-hidden", "/set-day", "/set-inclusion", "/choose-similar", "/keep-similar", "/confirm-days"].includes(action)
+        && new URLSearchParams(location.search).get("show_hidden") === "1") {
+      const field = form.elements.show_hidden || document.createElement("input");
+      field.type = "hidden"; field.name = "show_hidden"; field.value = "1"; form.append(field);
+    }
     if (["/match", "/select-report", "/confirm-days"].includes(action)) {
       const button = event.submitter || form.querySelector('button[type="submit"]');
       if (button.disabled) { event.preventDefault(); return; }
@@ -68,7 +77,7 @@ RESULTS_MAP_JS = r"""
         : action === "/select-report" ? "Открываем путешествие…" : "Пересчитываем привязку…";
       return;
     }
-    if (!["/set-day", "/set-inclusion", "/choose-similar", "/keep-similar"].includes(action)) return;
+    if (!["/set-hidden", "/set-day", "/set-inclusion", "/choose-similar", "/keep-similar"].includes(action)) return;
     const page = new URLSearchParams(location.search).get("page") || "1";
     const input = form.elements.return_page || document.createElement("input");
     input.type = "hidden";
@@ -77,7 +86,7 @@ RESULTS_MAP_JS = r"""
     form.append(input);
     try {
       const photoRow = form.closest("[data-photo-row]");
-      const day = action === "/set-day" || (action === "/set-inclusion" && photoRow);
+      const day = action === "/set-hidden" || action === "/set-day" || (action === "/set-inclusion" && photoRow);
       const anchor = day ? photoRow : form.closest(".similarity-row");
       sessionStorage.setItem(storageKey, JSON.stringify({
         path: location.pathname, y: window.scrollY,

@@ -300,6 +300,7 @@ class AppState:
                     "photo_key": row["photo_key"],
                     "filter_status": row["filter_status"],
                     "included_in_report": bool(row["included_in_report"]),
+                    "hidden": bool(row["hidden"]),
                 }
             )
         results.sort(
@@ -570,9 +571,11 @@ class AppState:
             self.batch_id = batch_id
             statuses = self.index.filter_statuses(batch_id)
             inclusions = self.index.report_inclusions(batch_id)
+            hidden = self.index.hidden_photos(batch_id)
             for item in enriched:
                 item["filter_status"] = statuses.get(item["id"], "unreviewed")
                 item["included_in_report"] = inclusions.get(item["id"], False)
+                item["hidden"] = item["id"] in hidden
             self.similarity_stacks = self.index.similarity_stacks(batch_id)
             settings = self.index.similarity_settings(batch_id)
             if settings:
@@ -597,6 +600,15 @@ class AppState:
         result["day_confirmed"] = True
         self.index.save_day_assignments(self.batch_id, {photo_id: (logical_day, True)})
         self._sync_results([result])
+
+    def set_photo_hidden(self, photo_id, hidden):
+        if self.index is None or self.batch_id is None:
+            raise ValueError("Сначала откройте путешествие с привязанными фотографиями.")
+        item = next((item for item in self.results if item["id"] == photo_id), None)
+        if item is None:
+            raise ValueError("Фотография не найдена.")
+        self.index.set_photo_hidden(self.batch_id, photo_id, hidden)
+        item["hidden"] = hidden
 
     def set_report_inclusion(self, photo_id, included):
         result = next((item for item in self.results if item["id"] == photo_id), None)
@@ -882,9 +894,11 @@ def esc(value):
     return html.escape(str(value), quote=True)
 
 
-def page(state, result_page=1):
+def page(state, result_page=1, show_hidden=False):
     error = f'<div class="error">{esc(state.error)}</div>' if state.error else ""
-    content = connect_form(state) if state.client is None else workspace(state, result_page)
+    content = (
+        connect_form(state) if state.client is None else workspace(state, result_page, show_hidden)
+    )
     refresh = (
         '<meta http-equiv="refresh" content="2">'
         if state.similarity_job["status"] == "running" or state.match_job["status"] == "running"
@@ -897,7 +911,7 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script defer src="/assets/results-map.js?v=wide-map-captions-2"></script>'
+        '<script defer src="/assets/results-map.js?v=hidden-photos-1"></script>'
         if state.client is not None
         else ""
     )
@@ -971,7 +985,7 @@ def connect_form(state):
 <p class="muted">Токен живёт только в памяти до завершения LRPL.</p></section>"""
 
 
-def workspace(state, result_page=1):
+def workspace(state, result_page=1, show_hidden=False):
     report_options = "".join(
         f'<option value="{esc(item["id"])}"'
         f"{' selected' if item['id'] == state.selected_report_id else ''}>"
@@ -1048,7 +1062,7 @@ def workspace(state, result_page=1):
         + calibration
         + "</div>"
         + navigation
-        + ("" if matching else results_table(state, result_page))
+        + ("" if matching else results_table(state, result_page, show_hidden))
         + ("" if matching else similarity_panel(state))
     )
 
@@ -1108,6 +1122,15 @@ def inclusion_form(state, photo_id, included, result_page=1):
 <noscript><button type="submit">Сохранить выбор</button></noscript></form>"""
 
 
+def visibility_form(state, photo_id, hidden, result_page=1, show_hidden=False):
+    return f"""<form method="post" action="/set-hidden">{csrf(state)}
+<input type="hidden" name="photo_id" value="{esc(photo_id)}">
+<input type="hidden" name="return_page" value="{result_page}">
+<input type="hidden" name="show_hidden" value="{int(show_hidden)}">
+<input type="hidden" name="hidden" value="{0 if hidden else 1}">
+<button type="submit">{"Вернуть фото" if hidden else "Скрыть фото"}</button></form>"""
+
+
 def photo_art(state, photo_id, filename, image_class=""):
     saved = state.index.photo_annotation(photo_id) if state.index else None
     document = saved["document"] if saved else {"canvas": {"width": 1, "height": 1}, "elements": []}
@@ -1134,13 +1157,19 @@ def annotation_warning(state, photo_id, included):
     return f'<small class="annotation-warning" data-annotation-warning="{esc(photo_id)}" {"hidden" if has_caption else ""}>Нет подписей</small>'
 
 
-def similarity_cards(state, stacks):
+def similarity_cards(state, stacks, show_hidden=False, result_page=1):
     inclusions = {item["id"]: item.get("included_in_report", False) for item in state.results}
+    hidden_ids = {item["id"] for item in state.results if item.get("hidden", False)}
     cards = []
     for stack in stacks:
+        visible_members = [
+            member for member in stack["members"] if show_hidden or member["id"] not in hidden_ids
+        ]
+        if not visible_members:
+            continue
         members = []
         sharpest = max((item["sharpness"] or 0 for item in stack["members"]), default=0)
-        for member in stack["members"]:
+        for member in visible_members:
             recommended = member["id"] == stack["recommended"]
             sharpness = member["sharpness"] or 0
             relative = round(sharpness * 100 / sharpest) if sharpest else 0
@@ -1158,7 +1187,7 @@ def similarity_cards(state, stacks):
 <input type="hidden" name="stack_id" value="{esc(stack["id"])}">
 <input type="hidden" name="photo_id" value="{esc(member["id"])}">
 <button type="submit">Оставить этот кадр</button></form>
-{inclusion_form(state, member["id"], inclusions.get(member["id"], False))}</div>"""
+{inclusion_form(state, member["id"], inclusions.get(member["id"], False))}{visibility_form(state, member["id"], member["id"] in hidden_ids, result_page, show_hidden)}</div>"""
             )
         decision = {
             "pending": "требует решения",
@@ -1167,7 +1196,7 @@ def similarity_cards(state, stacks):
         }.get(stack["decision"], stack["decision"])
         cards.append(
             f"""<div class="stack"><b>{"точные копии" if stack["kind"] == "exact" else "похожие кадры"}</b>
- · {esc(decision)} · {len(stack["members"])} шт.<div class="members">{"".join(members)}</div>
+ · {esc(decision)} · {len(visible_members)} шт.<div class="members">{"".join(members)}</div>
 <form method="post" action="/keep-similar">{csrf(state)}
 <input type="hidden" name="stack_id" value="{esc(stack["id"])}">
 <button type="submit">Оставить все</button></form></div>"""
@@ -1175,17 +1204,21 @@ def similarity_cards(state, stacks):
     return "".join(cards)
 
 
-def review_results(state):
+def review_results(state, show_hidden=False):
     stacks_by_photo = {
         member["id"]: stack for stack in state.similarity_stacks for member in stack["members"]
     }
     table_results = [
         item
         for item in state.results
-        if item.get("included_in_report", False)
-        or item["id"] not in stacks_by_photo
-        or stacks_by_photo[item["id"]]["decision"] != "chosen"
-        or stacks_by_photo[item["id"]]["chosen"] == item["id"]
+        if (show_hidden or not item.get("hidden", False))
+        and (
+            (show_hidden and item.get("hidden", False))
+            or item.get("included_in_report", False)
+            or item["id"] not in stacks_by_photo
+            or stacks_by_photo[item["id"]]["decision"] != "chosen"
+            or stacks_by_photo[item["id"]]["chosen"] == item["id"]
+        )
     ]
     return table_results, stacks_by_photo
 
@@ -1195,9 +1228,10 @@ def result_days(state):
     return sorted(days, key=lambda day: (day is None, day or 0))
 
 
-def day_navigation(state, table_results, result_page):
+def day_navigation(state, table_results, result_page, show_hidden=False):
     visible_counts = Counter(item["logical_day"] for item in table_results)
     cells = []
+    hidden_query = "&amp;show_hidden=1" if show_hidden else ""
     for number, day in enumerate(result_days(state), 1):
         items = [item for item in state.results if item["logical_day"] == day]
         dates = sorted(
@@ -1211,7 +1245,7 @@ def day_navigation(state, table_results, result_page):
         label = f"День {day:02d}" if day is not None else "Без дня"
         current = ' aria-current="page"' if number == result_page else ""
         cells.append(
-            f'<td><a href="/?page={number}#days"{current}>{label}</a>'
+            f'<td><a href="/?page={number}{hidden_query}#days"{current}>{label}</a>'
             f'<span class="muted"> {esc(dates_label)} · фото: {visible_counts[day]}'
             f" / {len(items)}</span></td>"
         )
@@ -1233,7 +1267,7 @@ def day_navigation(state, table_results, result_page):
     )
 
 
-def results_table(state, result_page=1):
+def results_table(state, result_page=1, show_hidden=False):
     if not state.results:
         return ""
     counts = Counter(item["status"] for item in state.results)
@@ -1244,13 +1278,15 @@ def results_table(state, result_page=1):
     unassigned = sum(item["logical_day"] is None for item in state.results)
     confirmed = sum(item["day_confirmed"] for item in state.results)
     included = sum(item.get("included_in_report", False) for item in state.results)
-    table_results, stacks_by_photo = review_results(state)
+    table_results, stacks_by_photo = review_results(state, show_hidden)
     days = result_days(state)
     result_page = min(max(result_page, 1), len(days))
     selected_day = days[result_page - 1]
     visible_results = [item for item in table_results if item["logical_day"] == selected_day]
-    navigation = day_navigation(state, table_results, result_page)
-    collapsed = len(state.results) - len(table_results)
+    navigation = day_navigation(state, table_results, result_page, show_hidden)
+    hidden_count = sum(item.get("hidden", False) for item in state.results)
+    hidden_ids = {item["id"] for item in state.results if item.get("hidden", False)}
+    collapsed = len(state.results) - len(table_results) - (0 if show_hidden else hidden_count)
     collapsed_summary = (
         f'<p class="muted">В таблице: {len(table_results)}; свёрнуто альтернатив: {collapsed}. '
         "Они доступны через «ещё N похожих».</p>"
@@ -1267,13 +1303,18 @@ def results_table(state, result_page=1):
             if stack_id not in templates:
                 templates[stack_id] = (
                     f'<template id="stack-{esc(stack_id)}">'
-                    + similarity_cards(state, [stack])
+                    + similarity_cards(state, [stack], show_hidden, result_page)
                     + "</template>"
                 )
+            visible_stack_count = sum(
+                show_hidden or member["id"] not in hidden_ids for member in stack["members"]
+            )
             similarity = (
                 f'<details data-similarity="stack-{esc(stack_id)}">'
-                f"<summary>ещё {len(stack['members']) - 1} похожих</summary>"
+                f"<summary>ещё {visible_stack_count - 1} похожих</summary>"
                 '<div class="inline-stack"></div></details>'
+                if visible_stack_count > 1
+                else '<small class="muted">Нет видимых похожих</small>'
             )
         else:
             similarity = (
@@ -1332,7 +1373,8 @@ def results_table(state, result_page=1):
             f'<td class="photo-cell">{file_cell}{annotation_warning(state, item["id"], item.get("included_in_report", False))}</td>'
             f'<td><div class="photo-details">'
             f"<code>{esc(item.get('photo_key') or '—')}</code>"
-            f"<div>{esc(local_time)}</div>"
+            + ('<small class="muted">Скрыто</small>' if item.get("hidden", False) else "")
+            + f"<div>{esc(local_time)}</div>"
             f'<small class="muted">{esc(item["camera"])}</small>'
             + (
                 '<small class="muted">Время восстановлено по имени файла</small>'
@@ -1343,6 +1385,7 @@ def results_table(state, result_page=1):
             f' · <span class="muted">{esc(reason)}</span></small>'
             f"<div>{coordinate_cell}</div>"
             f"{inclusion_form(state, item['id'], item.get('included_in_report', False), result_page)}"
+            f"{visibility_form(state, item['id'], item.get('hidden', False), result_page, show_hidden)}"
             f'<div class="day-control"><small>День</small>{day_form}</div>'
             f"</div></td></tr>"
             f'<tr class="similarity-row" data-stack-id="{esc(stack["id"]) if stack else ""}"><td colspan="2">{similarity}</td></tr>'
@@ -1350,6 +1393,9 @@ def results_table(state, result_page=1):
     return f"""<section class="card" id="days"><h2>3. Логические дни и результат</h2>
 <p class="summary">{summary}</p><p>Включено в отчёт: <b>{included}</b> из {len(state.results)}.</p><p>Без дня: {unassigned} · подтверждено: {confirmed}</p>
 {navigation}
+<form method="get" action="/#days"><input type="hidden" name="page" value="{result_page}">
+<label><input type="checkbox" name="show_hidden" value="1" data-show-hidden {"checked" if show_hidden else ""}> Показать скрытые фото ({hidden_count})</label>
+<noscript><button type="submit">Применить</button></noscript></form>
 <form method="post" action="/confirm-days">{csrf(state)}<button type="submit">Подтвердить все предложенные дни</button></form>
 {collapsed_summary}<div class="results-layout"><aside class="map-panel"><div id="results-map"></div>
 <div id="results-map-message">Определяем видимые фотографии…</div>
@@ -1501,7 +1547,8 @@ def handler_class(state, logger, events_path):
                 result_page = int(parse_qs(parsed.query).get("page", ["1"])[0])
             except ValueError:
                 result_page = 1
-            self.send_html(page(state, result_page))
+            show_hidden = parse_qs(parsed.query).get("show_hidden", ["0"])[0] == "1"
+            self.send_html(page(state, result_page, show_hidden))
 
         def do_POST(self):
             if not self.valid_host():
@@ -1601,6 +1648,15 @@ def handler_class(state, logger, events_path):
                         parse_offset(value)
                     state.start_match(offsets, max_gap, local_time_offset)
                     location = "/#calibration"
+                elif path == "/set-hidden":
+                    photo_id = form.get("photo_id", [""])[0]
+                    hidden = form.get("hidden", [""])[0] == "1"
+                    state.set_photo_hidden(photo_id, hidden)
+                    return_page = max(1, int(form.get("return_page", ["1"])[0]))
+                    location = f"/?page={return_page}#days"
+                    product_event(
+                        events_path, "photo_visibility_changed", photo_id=photo_id, hidden=hidden
+                    )
                 elif path == "/set-inclusion":
                     photo_id = form.get("photo_id", [""])[0]
                     included = form.get("included_in_report", [""])[0] == "1"
@@ -1649,7 +1705,9 @@ def handler_class(state, logger, events_path):
                     self.send_error(404)
                     return
                 if path in {"/choose-similar", "/keep-similar"}:
-                    visible, by_photo = review_results(state)
+                    visible, by_photo = review_results(
+                        state, form.get("show_hidden", ["0"])[0] == "1"
+                    )
                     anchor = next(
                         (
                             item
@@ -1662,6 +1720,14 @@ def handler_class(state, logger, events_path):
                         location = (
                             f"/?page={result_days(state).index(anchor['logical_day']) + 1}#days"
                         )
+                if form.get("show_hidden", ["0"])[0] == "1":
+                    base, anchor, fragment = location.partition("#")
+                    location = (
+                        base
+                        + ("&" if "?" in base else "?")
+                        + "show_hidden=1"
+                        + ("#" + fragment if anchor else "")
+                    )
                 if path != "/match":
                     state.error = ""
             except (AttributeError, CenterError, KeyError, TypeError, ValueError) as exc:
