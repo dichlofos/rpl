@@ -1,4 +1,4 @@
-import { renderAnnotations, insertNode, pruneEmptyLabels, isShortArrow, annotationSignature } from "/assets/annotation-geometry.mjs?v=clean-baseline-1";
+import { renderAnnotations, insertNode, pruneEmptyLabels, isShortArrow, annotationSignature } from "/assets/annotation-geometry.mjs?v=slash-lines-1";
 import { captionId, defaultCaption, hasCaption, renderPhotoCaption, snapCaption } from "/assets/photo-caption.mjs?v=3";
 
 const dialog = document.querySelector("#photo-preview-dialog");

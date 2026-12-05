@@ -77,6 +77,14 @@ assert.ok(background.attrs.width > text.getBBox().width);
 assert.ok(background.attrs.height > text.getBBox().height);
 assert.equal(text.children.length, 2);
 assert.equal(JSON.stringify(labelDoc), labelBefore);
+labelDoc.elements[0].text = "Перевал/Ледник\nСтоянка";
+const slashBefore = JSON.stringify(labelDoc);
+for (const options of [{}, { editing: true }, { arrowWeight: 2 }]) {
+  renderAnnotations(labelSvg, labelDoc, options);
+  const lines = labelSvg.children[0].children.find(node => node.tag === "text").children;
+  assert.deepEqual(lines.map(node => node.textContent), ["Перевал", "Ледник", "Стоянка"]);
+  assert.equal(JSON.stringify(labelDoc), slashBefore);
+}
 labelDoc.elements[0].text = " ";
 renderAnnotations(labelSvg, labelDoc);
 assert.equal(labelSvg.children[0].children.length, 1);

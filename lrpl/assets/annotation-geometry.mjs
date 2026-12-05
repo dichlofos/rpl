@@ -92,7 +92,7 @@ export function renderAnnotations(svg, doc, { selected = null, nodeIndex = null,
       const text = svgNode("text", { x: element.position[0] * doc.canvas.width, y: element.position[1] * doc.canvas.height,
         "font-family": "LRPLAnnotations", "font-size": size, "text-anchor": element.anchor,
         fill: color, stroke: outline, "stroke-width": size * .09, "stroke-linejoin": "round", "paint-order": "stroke fill" });
-      element.text.split("\n").forEach((line, i) => text.append(svgNode("tspan", { x: element.position[0] * doc.canvas.width,
+      element.text.split(/[\n/]/).forEach((line, i) => text.append(svgNode("tspan", { x: element.position[0] * doc.canvas.width,
         dy: i ? size * 1.2 : 0 }, line)));
       group.append(text);
     } else {
