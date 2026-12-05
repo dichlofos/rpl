@@ -3,7 +3,7 @@ import json
 import sqlite3
 import threading
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -18,7 +18,7 @@ from .metadata import (
     read_photo_clock,
 )
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 ANALYSIS_VERSION = f"{DIFFERENCE_HASH_VERSION}|{PERCEPTUAL_HASH_VERSION}|{SHARPNESS_VERSION}"
 
 
@@ -34,6 +34,7 @@ class IndexedPhoto:
     camera: str
     latitude: float | None
     longitude: float | None
+    time_source: str = "exif"
 
 
 @dataclass(frozen=True)
@@ -169,6 +170,39 @@ class LocalIndex:
                     PRAGMA user_version = 5;
                     """
                 )
+                version = 5
+            if version == 5:
+                self.connection.executescript(
+                    """
+                    CREATE TABLE filename_clocks (
+                        photo_id TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+                        file_size INTEGER NOT NULL,
+                        file_mtime_ns INTEGER NOT NULL,
+                        captured_at TEXT NOT NULL,
+                        camera TEXT NOT NULL,
+                        timezone_explicit INTEGER NOT NULL
+                    );
+                    PRAGMA user_version = 6;
+                    """
+                )
+
+    def save_filename_clocks(self, photos):
+        with self.lock, self.connection:
+            for photo in photos:
+                self.connection.execute(
+                    """INSERT OR REPLACE INTO filename_clocks VALUES (?, ?, ?, ?, ?, ?)""",
+                    (
+                        photo.id,
+                        photo.file_size,
+                        photo.file_mtime_ns,
+                        photo.captured_at.isoformat(),
+                        photo.camera,
+                        int(photo.timezone_explicit),
+                    ),
+                )
+                self.connection.execute(
+                    "UPDATE batch_photos SET result_json='{}' WHERE photo_id=?", (photo.id,)
+                )
 
     def _root(self, root):
         root = str(Path(root).resolve())
@@ -297,6 +331,25 @@ class LocalIndex:
             self.connection.execute(
                 "UPDATE photo_roots SET scanned_at = CURRENT_TIMESTAMP WHERE id = ?", (root_id,)
             )
+            clocks = {
+                row["photo_id"]: row
+                for row in self.connection.execute("SELECT * FROM filename_clocks")
+            }
+            for i, photo in enumerate(photos):
+                clock = clocks.get(photo.id)
+                if (
+                    photo.captured_at is None
+                    and clock
+                    and photo.file_size == clock["file_size"]
+                    and photo.file_mtime_ns == clock["file_mtime_ns"]
+                ):
+                    photos[i] = replace(
+                        photo,
+                        captured_at=_datetime(clock["captured_at"]),
+                        camera=clock["camera"],
+                        timezone_explicit=bool(clock["timezone_explicit"]),
+                        time_source="filename",
+                    )
         return photos, failures
 
     def save_results(self, root, report_id, calibration, photos, results):
@@ -463,6 +516,13 @@ class LocalIndex:
                             photo.id,
                         ),
                     )
+            if photo.time_source == "filename":
+                metadata = replace(
+                    metadata,
+                    captured_at=photo.captured_at,
+                    timezone_explicit=photo.timezone_explicit,
+                    camera=photo.camera,
+                )
             analyzed.append(metadata)
             if progress:
                 progress(position, total, photo.relative_path)

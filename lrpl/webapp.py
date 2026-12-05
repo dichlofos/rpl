@@ -7,7 +7,7 @@ import secrets
 import threading
 import webbrowser
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,6 +17,7 @@ from PIL import Image, ImageOps
 
 from .calibration import suggest_time_offsets
 from .center import CenterClient, CenterError
+from .filename_time import recover_filename_times
 from .index import LocalIndex
 from .logging_setup import product_event, setup_logging
 from .results_map import RESULTS_MAP_JS
@@ -128,6 +129,7 @@ class AppState:
         self.similarity_stacks = []
         self.similarity_job = {"status": "idle", "current": 0, "total": 0, "message": ""}
         self.rapid_seconds = 3
+        self.recovery_notice = ""
         self.error = ""
         self.csrf_token = secrets.token_urlsafe(32)
         self.lock = threading.RLock()
@@ -288,6 +290,33 @@ class AppState:
                 "total": len(photos),
                 "message": "Ранее сохранённый анализ загружен.",
             }
+
+    def recover_times(self):
+        recovered = recover_filename_times(self.photos)
+        if self.index is not None:
+            self.index.save_filename_clocks(recovered)
+        by_id = {photo.id: photo for photo in recovered}
+        with self.lock:
+            self.photos = tuple(by_id.get(photo.id, photo) for photo in self.photos)
+            self.calibrations = [
+                replace(
+                    calibration,
+                    photo_count=sum(p.camera == calibration.name for p in self.photos),
+                    timed_count=sum(
+                        p.camera == calibration.name and p.captured_at is not None
+                        for p in self.photos
+                    ),
+                    explicit_timezone_count=sum(
+                        p.camera == calibration.name and p.timezone_explicit for p in self.photos
+                    ),
+                )
+                for calibration in self.calibrations
+            ]
+            missing = sum(photo.captured_at is None for photo in self.photos)
+            self.recovery_notice = (
+                f"Восстановлено время по именам: {len(recovered)}. Без времени осталось: {missing}."
+            )
+        return len(recovered)
 
     def match(self, offset_values, max_gap_seconds, local_time_offset_seconds=None):
         offsets = {
@@ -702,7 +731,7 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script src="/assets/results-map.js?v=restore-1"></script>'
+        '<script src="/assets/results-map.js?v=filename-time-1"></script>'
         if state.client is not None
         else ""
     )
@@ -820,7 +849,7 @@ def workspace(state, result_page=1):
     )
     match_label = "Пересчитать привязку" if state.results else "Привязать фотографии"
     calibration = f"""<section class="card" id="calibration"><h2>2. Калибровка времени</h2>
-{saved_notice}<form method="post" action="/match">{csrf(state)}
+{saved_notice}<p role="status">{esc(state.recovery_notice)}</p><form method="post" action="/match">{csrf(state)}
 <table><thead><tr><th>Камера</th><th>Фото</th><th>Со временем</th><th>С timezone</th><th>Поправка</th></tr></thead>
 <tbody>{rows}</tbody></table>
 <p class="muted">Поправка часов камеры изменяет время съёмки, по которому фотографии сопоставляются с треками, и влияет на геопривязку.</p>
@@ -830,6 +859,8 @@ def workspace(state, result_page=1):
 <input type="text" name="local_time_offset" value="{format_offset(state.local_time_offset_seconds)}" aria-describedby="local-time-help" required>
 <p class="muted" id="local-time-help">Местное время путешествия задаёт только отображение времени в результатах. Это смещение не меняет время для сопоставления с треками, геопозиции и назначенные дни.</p>
 <button type="submit">{match_label}</button>
+<button type="submit" formaction="/recover-times">Восстановить время по именам</button>
+<p class="muted">Для фото без даты: сверяем формат имени с датированными кадрами той же камеры, восстанавливаем время и пересчитываем привязку и дни. Если камера не сохранилась, нужен однозначный шаблон. Неоднозначные случаи пропускаются. Исходные файлы не изменяются.</p>
 <p class="muted">Кнопка применяет поправки часов камер, рассчитывает геопозиции по трекам и предлагает дни похода. Результаты сохраняются в Центре; вручную подтверждённые дни сохраняются при пересчёте.</p>
 </form></section>"""
     navigation = ""
@@ -1021,6 +1052,7 @@ def results_table(state, result_page=1):
         else ""
     )
     templates = {}
+    time_sources = {p.id: p.time_source for p in state.photos}
     rows = []
     for item in visible_results:
         stack = stacks_by_photo.get(item["id"])
@@ -1096,7 +1128,12 @@ def results_table(state, result_page=1):
             f"<code>{esc(item.get('photo_key') or '—')}</code>"
             f"<div>{esc(local_time)}</div>"
             f'<small class="muted">{esc(item["camera"])}</small>'
-            f'<small><span class="{esc(item["status"])}">{esc(item["status"])}</span>'
+            + (
+                '<small class="muted">Время восстановлено по имени файла</small>'
+                if time_sources.get(item["id"]) == "filename"
+                else ""
+            )
+            + f'<small><span class="{esc(item["status"])}">{esc(item["status"])}</span>'
             f' · <span class="muted">{esc(reason)}</span></small>'
             f"<div>{coordinate_cell}</div>"
             f"{inclusion_form(state, item['id'], item.get('included_in_report', False), result_page)}"
@@ -1236,7 +1273,7 @@ def handler_class(state, logger, events_path):
                     product_event(
                         events_path, "report_selected", report_id=state.selected_report_id
                     )
-                elif path == "/match":
+                elif path in {"/match", "/recover-times"}:
                     offsets = {
                         str(item.index): form.get(f"offset_{item.index}", [""])[0]
                         for item in state.calibrations
@@ -1245,6 +1282,11 @@ def handler_class(state, logger, events_path):
                     if not 0 < max_gap <= 86400:
                         raise ValueError("Разрыв должен быть от 1 до 86400 секунд.")
                     local_time_offset = parse_offset(form.get("local_time_offset", [""])[0])
+                    for value in offsets.values():
+                        parse_offset(value)
+                    if path == "/recover-times":
+                        recovered = state.recover_times()
+                        product_event(events_path, "filename_times_recovered", photos=recovered)
                     counts = state.match(offsets, max_gap, local_time_offset)
                     product_event(events_path, "photos_matched", **dict(counts))
                 elif path == "/set-inclusion":
