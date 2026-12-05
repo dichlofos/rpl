@@ -30,13 +30,29 @@ const display = { date: "19.07.2026", time: "05:44" };
 const geometry = renderPhotoCaption(svg, doc, display);
 assert.equal(geometry.x, 0);
 assert.equal(geometry.y + geometry.height, 800);
-assert.equal(svg.children[0].children.length, 2); // Backdrop and two auto lines, even without a caption.
-assert.deepEqual(svg.children[0].children[1].children.map(n => n.textContent), ["19.07.2026", "05:44"]);
+assert.equal(svg.children[0].children.length, 2); // Backdrop and compact timestamp, even without a caption.
+assert.deepEqual(svg.children[0].children[1].children.map(n => n.textContent), ["19.07.2026 05:44"]);
 assert.equal(JSON.stringify(doc), original);
 const withText = { ...doc, caption: { ...caption, text: "Склон перевала и ледник" } };
 const g = renderPhotoCaption(new Node("svg"), withText, display);
 assert.ok(g.width > 0 && g.height > geometry.height);
 const long = renderPhotoCaption(new Node("svg"), { ...doc, caption: { ...caption, text: "очень длинная подпись ".repeat(90) } }, display);
 assert.ok(long.width <= canvas.width && long.height <= canvas.height);
-delete globalThis.document;
 console.log("LRPL photo caption: corner docking, snapping, wrapping, auto time and single source passed.");
+
+const compact = new Node("svg");
+const shortCaption = { ...doc, caption: { ...caption, text: "Перевал" } };
+const compactGeometry = renderPhotoCaption(compact, shortCaption, display);
+const [, mainText, dateText] = compact.children[0].children;
+assert.equal(dateText.children.length, 2);
+assert.ok(Number(dateText.attrs["font-size"]) < Number(mainText.attrs["font-size"]) / 2);
+assert.ok(Number(dateText.attrs.x) < Number(mainText.attrs.x));
+assert.ok(compactGeometry.height < 2 * 800 * caption.size);
+assert.equal(roundedCaptionPath(300, 100, 8, "bottom-left"),
+  "M 0 0 H 292 Q 300 0 300 8 V 100 Q 300 100 300 100 H 0 Q 0 100 0 100 V 0 Q 0 0 0 0 Z");
+assert.ok(roundedCaptionPath(300, 100, 8, "bottom-right").startsWith("M 8 0 H 300"));
+assert.ok(roundedCaptionPath(300, 100, 8, "top-left").includes("V 92 Q 300 100 292 100"));
+assert.ok(roundedCaptionPath(300, 100, 8, "top-right").includes("H 8 Q 0 100 0 92"));
+console.log("LRPL compact caption: timestamp beside title and only inward corner rounded passed.");
+
+delete globalThis.document;

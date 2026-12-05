@@ -17,8 +17,10 @@ export function snapCaption(position, dimensions, threshold = .025) {
   return "free";
 }
 export function roundedCaptionPath(width, height, radius, dock) {
-  const tl = dock === "top-left" ? 0 : radius, tr = dock === "top-right" ? 0 : radius;
-  const br = dock === "bottom-right" ? 0 : radius, bl = dock === "bottom-left" ? 0 : radius;
+  const tl = dock === "free" || dock === "bottom-right" ? radius : 0;
+  const tr = dock === "free" || dock === "bottom-left" ? radius : 0;
+  const br = dock === "free" || dock === "top-left" ? radius : 0;
+  const bl = dock === "free" || dock === "top-right" ? radius : 0;
   return `M ${tl} 0 H ${width - tr} Q ${width} 0 ${width} ${tr} V ${height - br} Q ${width} ${height} ${width - br} ${height} H ${bl} Q 0 ${height} 0 ${height - bl} V ${tl} Q 0 0 ${tl} 0 Z`;
 }
 export function wrapCaption(text, maxWidth, measure) {
@@ -45,15 +47,18 @@ export function renderPhotoCaption(svg, doc, display, { selected = null, scale =
   const probe = svgNode("text", { "font-family": "LRPLAnnotations" }); group.append(probe);
   const measure = text => { probe.textContent = text; return probe.getComputedTextLength(); };
   let size = Math.min(canvas.width, canvas.height) * caption.size;
-  let lines, width, height, padding, small;
+  let lines, width, height, padding, small, dateWidth, textWidth, bodyHeight, dateHeight, gap;
+  const hasText = !!caption.text.trim();
   for (let attempt = 0; attempt < 80; attempt++) {
-    padding = size * .25; small = size * .65;
-    probe.setAttribute("font-size", size);
-    lines = caption.text.trim() ? wrapCaption(caption.text, canvas.width * .55 - 2 * padding, measure) : [];
-    width = Math.max(0, ...lines.map(measure));
+    padding = size * .2; small = size * (hasText ? .48 : .6); gap = hasText ? size * .35 : 0;
     probe.setAttribute("font-size", small);
-    width = Math.max(width, measure(display.date), measure(display.time)) + 2 * padding;
-    height = 2 * padding + lines.length * size * 1.2 + (lines.length ? size * .2 : 0) + small * 2.4;
+    dateWidth = hasText ? Math.max(measure(display.date), measure(display.time)) : measure(`${display.date} ${display.time}`);
+    dateHeight = small * (hasText ? 2.3 : 1.15);
+    probe.setAttribute("font-size", size);
+    lines = hasText ? wrapCaption(caption.text, Math.max(size, canvas.width * .55 - 2 * padding - dateWidth - gap), measure) : [];
+    textWidth = Math.max(0, ...lines.map(measure)); bodyHeight = lines.length * size * 1.2;
+    width = dateWidth + gap + textWidth + 2 * padding;
+    height = 2 * padding + Math.max(bodyHeight, dateHeight);
     if (height <= canvas.height * .95 && width <= canvas.width) break;
     size *= .9;
   }
@@ -63,13 +68,15 @@ export function renderPhotoCaption(svg, doc, display, { selected = null, scale =
   for (const [k, v] of Object.entries({ x, y, width, height })) group.dataset[k] = v;
   group.append(svgNode("path", { d: roundedCaptionPath(width, height, size * .16, caption.dock), fill: "#707070", "fill-opacity": .55 }));
   const light = caption.style === "light-label", color = light ? "white" : "#101010", outline = light ? "#101010" : "white";
-  const text = svgNode("text", { x: padding, y: padding + size, "font-family": "LRPLAnnotations", "font-size": size,
+  const contentHeight = Math.max(bodyHeight, dateHeight), textX = padding + dateWidth + gap;
+  const text = svgNode("text", { x: textX, y: padding + (contentHeight - bodyHeight) / 2 + size, "font-family": "LRPLAnnotations", "font-size": size,
     fill: color, stroke: outline, "stroke-width": size * .09, "paint-order": "stroke fill", "stroke-linejoin": "round" });
-  lines.forEach((line, i) => text.append(svgNode("tspan", { x: padding, dy: i ? size * 1.2 : 0 }, line)));
+  lines.forEach((line, i) => text.append(svgNode("tspan", { x: textX, dy: i ? size * 1.2 : 0 }, line)));
   if (lines.length) group.append(text);
-  const dates = svgNode("text", { x: padding, y: padding + lines.length * size * 1.2 + (lines.length ? size * .2 : 0) + small,
+  const dates = svgNode("text", { x: padding, y: padding + (contentHeight - dateHeight) / 2 + small,
     "font-family": "LRPLAnnotations", "font-size": small, fill: color, stroke: outline, "stroke-width": small * .08, "paint-order": "stroke fill" });
-  dates.append(svgNode("tspan", { x: padding }, display.date), svgNode("tspan", { x: padding, dy: small * 1.2 }, display.time));
+  if (hasText) dates.append(svgNode("tspan", { x: padding }, display.date), svgNode("tspan", { x: padding, dy: small * 1.15 }, display.time));
+  else dates.append(svgNode("tspan", { x: padding }, `${display.date} ${display.time}`));
   group.append(dates);
   if (selected === captionId) group.append(svgNode("rect", { x: 1 / scale, y: 1 / scale,
     width: Math.max(0, width - 2 / scale), height: Math.max(0, height - 2 / scale), fill: "none", stroke: "#1769d2", "stroke-width": 2 / scale, "pointer-events": "none" }));
