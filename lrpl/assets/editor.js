@@ -1,5 +1,5 @@
 import { renderAnnotations, insertNode } from "/assets/annotation-geometry.mjs?v=caption-1";
-import { captionId, defaultCaption, hasCaption, renderPhotoCaption, snapCaption } from "/assets/photo-caption.mjs?v=2";
+import { captionId, defaultCaption, hasCaption, renderPhotoCaption, snapCaption } from "/assets/photo-caption.mjs?v=3";
 
 const dialog = document.querySelector("#photo-preview-dialog");
 const q = selector => dialog.querySelector(selector);

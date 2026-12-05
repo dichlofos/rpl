@@ -55,7 +55,7 @@ export function renderPhotoCaption(svg, doc, display, { selected = null, scale =
     dateWidth = hasText ? Math.max(measure(display.date), measure(display.time)) : measure(`${display.date} ${display.time}`);
     dateHeight = small * (hasText ? 2.3 : 1.15);
     probe.setAttribute("font-size", size);
-    lines = hasText ? wrapCaption(caption.text, Math.max(size, canvas.width * .55 - 2 * padding - dateWidth - gap), measure) : [];
+    lines = hasText ? wrapCaption(caption.text, Math.max(size, canvas.width - 2 * padding - dateWidth - gap), measure) : [];
     textWidth = Math.max(0, ...lines.map(measure)); bodyHeight = lines.length * size * 1.2;
     width = dateWidth + gap + textWidth + 2 * padding;
     height = 2 * padding + Math.max(bodyHeight, dateHeight);

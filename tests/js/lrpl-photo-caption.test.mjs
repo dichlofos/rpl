@@ -55,4 +55,13 @@ assert.ok(roundedCaptionPath(300, 100, 8, "top-left").includes("V 92 Q 300 100 2
 assert.ok(roundedCaptionPath(300, 100, 8, "top-right").includes("H 8 Q 0 100 0 92"));
 console.log("LRPL compact caption: timestamp beside title and only inward corner rounded passed.");
 
+const wideSvg = new Node("svg");
+const wide = renderPhotoCaption(wideSvg, { ...doc, caption: { ...caption, text: "Название длинного перевала и окружающих гор" } }, display);
+assert.ok(wide.width > canvas.width * .55);
+assert.ok(wide.width <= canvas.width);
+assert.equal(wideSvg.children[0].children[1].children.length, 1);
+const ultraWide = renderPhotoCaption(new Node("svg"), { ...doc, caption: { ...caption, text: "Название ".repeat(100) } }, display);
+assert.ok(ultraWide.width <= canvas.width);
+assert.ok(ultraWide.height <= canvas.height);
+console.log("LRPL caption width: long landscape title uses full available width before wrapping passed.");
 delete globalThis.document;
