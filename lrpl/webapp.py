@@ -16,6 +16,13 @@ from urllib.parse import parse_qs, urlparse
 
 from PIL import Image, ImageOps
 
+from .annotations import (
+    ASSETS,
+    AnnotationConflict,
+    annotation_image,
+    load_annotations,
+    save_annotations,
+)
 from .calibration import suggest_time_offsets
 from .center import CenterClient, CenterError
 from .filename_time import recover_filename_times
@@ -867,8 +874,8 @@ def page(state, result_page=1):
         else ""
     )
     map_scripts = (
-        '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script src="/assets/results-map.js?v=confirm-days-1"></script>'
+        '<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
+        '<script defer src="/assets/results-map.js?v=local-editor-1"></script>'
         if state.client is not None
         else ""
     )
@@ -909,11 +916,6 @@ code{{font-size:13px}}.summary span{{display:inline-block;margin-right:18px}}
 .photo-cell{{width:266px}}.result-thumb{{display:block;width:266px;height:200px;object-fit:contain;background:#17191c;border-radius:5px}}
 .photo-name{{display:block;max-width:266px;margin-top:4px;overflow-wrap:anywhere}}
 body.preview-open{{overflow:hidden}}
-#photo-preview-dialog{{padding:16px;border:0;border-radius:8px;background:#17191c;color:white;max-width:95vw;max-height:95vh}}
-#photo-preview-dialog::backdrop{{background:#000a}}
-#photo-preview-dialog img{{display:block;max-width:90vw;max-height:80vh;object-fit:contain;margin:0 auto}}
-#photo-preview-caption{{margin:0 40px 12px 0;overflow-wrap:anywhere}}
-#photo-preview-dialog button{{position:absolute;right:8px;top:0;margin:0;border:0;background:transparent;color:white;font-size:28px;cursor:pointer}}
 .map-panel{{grid-area:map;position:sticky;top:12px;height:calc(100vh - 24px);min-height:420px}}
 #results-map{{height:100%;border:1px solid #cfd4da;border-radius:8px;background:#e8ebee}}
 #results-map-message{{position:absolute;z-index:500;top:12px;left:50%;transform:translateX(-50%);padding:8px 12px;background:#fff;border-radius:6px;box-shadow:0 1px 5px #0004;text-align:center}}
@@ -925,12 +927,11 @@ summary{{cursor:pointer;color:#1455a8;padding:6px 0}}
 .member form{{margin:0}}.member button{{margin-top:6px}}small{{display:block}}
 @media(max-width:1100px){{.results-layout{{display:flex;flex-direction:column}}.map-panel{{order:-1;width:100%;height:320px;min-height:0;margin-bottom:16px;position:sticky;top:0;z-index:20}}}}
 @media(max-width:900px){{.setup-layout{{grid-template-columns:minmax(0,1fr)}}}}
-</style></head><body><main><h1>LRPL</h1>
+</style><link rel="stylesheet" href="/assets/editor.css?v=1"></head><body><main><h1>LRPL</h1>
 <p class="muted">Каталог: <code>{esc(state.photo_root)}</code> · JPEG: {len(state.photos)} · ошибок: {len(state.failures)}</p>
 {error}{content}</main>
-<dialog id="photo-preview-dialog" aria-labelledby="photo-preview-caption">
-<button type="button" aria-label="Закрыть фото" autofocus>×</button>
-<p id="photo-preview-caption"></p><img alt=""></dialog>
+{(ASSETS / "editor.html").read_text().replace('class="annotation-editor"', 'class="annotation-editor" data-csrf="' + esc(state.csrf_token) + '"')}
+<script type="module" src="/assets/editor.js?v=1"></script>
 {map_scripts}</body></html>"""
 
 
@@ -1084,6 +1085,27 @@ def inclusion_form(state, photo_id, included, result_page=1):
 <noscript><button type="submit">Сохранить выбор</button></noscript></form>"""
 
 
+def photo_art(state, photo_id, filename, image_class=""):
+    saved = state.index.photo_annotation(photo_id) if state.index else None
+    document = saved["document"] if saved else {"canvas": {"width": 1, "height": 1}, "elements": []}
+    return (
+        f'<span class="photo-art" data-annotation-photo="{esc(photo_id)}" '
+        f'data-annotation-doc="{esc(json.dumps(document, ensure_ascii=False))}">'
+        f'<img class="{image_class}" src="/thumbnail/{esc(photo_id)}" alt="{esc(filename)}" '
+        'loading="lazy" decoding="async"><svg aria-hidden="true"></svg></span>'
+    )
+
+
+def annotation_warning(state, photo_id, included):
+    if not included:
+        return ""
+    saved = state.index.photo_annotation(photo_id) if state.index else None
+    labels = saved and any(
+        e["type"] == "label" and e["text"].strip() for e in saved["document"]["elements"]
+    )
+    return f'<small class="annotation-warning" data-annotation-warning="{esc(photo_id)}" {"hidden" if labels else ""}>Нет подписей</small>'
+
+
 def similarity_cards(state, stacks):
     inclusions = {item["id"]: item.get("included_in_report", False) for item in state.results}
     cards = []
@@ -1102,7 +1124,7 @@ def similarity_cards(state, stacks):
                 "rejected": "отклонён",
             }.get(status, status)
             members.append(
-                f"""<div class="member"><a href="/preview/{esc(member["id"])}" data-photo-preview data-filename="{esc(member["relative_path"])}" target="_blank" rel="noreferrer"><img src="/thumbnail/{esc(member["id"])}" alt="{esc(member["relative_path"])}" loading="lazy" decoding="async"></a>
+                f"""<div class="member"><a href="/preview/{esc(member["id"])}" data-photo-preview data-filename="{esc(member["relative_path"])}" target="_blank" rel="noreferrer">{photo_art(state, member["id"], member["relative_path"])}</a>
 <code>{esc(member["relative_path"])}</code><small>резкость: {relative}%{badge} · {esc(status_label)}</small>
 <form method="post" action="/choose-similar">{csrf(state)}
 <input type="hidden" name="stack_id" value="{esc(stack["id"])}">
@@ -1247,8 +1269,7 @@ def results_table(state, result_page=1):
         file_cell = (
             f'<a href="/preview/{esc(item["id"])}" data-photo-preview '
             f'data-filename="{esc(item["path"])}" target="_blank" rel="noreferrer">'
-            f'<img class="result-thumb" src="/thumbnail/{esc(item["id"])}" '
-            f'alt="{esc(item["path"])}" loading="lazy" decoding="async"></a>'
+            f"{photo_art(state, item['id'], item['path'], 'result-thumb')}</a>"
             f'<a class="photo-name" href="/preview/{esc(item["id"])}" data-photo-preview '
             f'data-filename="{esc(item["path"])}" target="_blank" '
             f'rel="noreferrer"><code>{esc(item["path"])}</code></a>'
@@ -1279,7 +1300,7 @@ def results_table(state, result_page=1):
             f'data-photo-key="{esc(item.get("photo_key") or "")}" '
             f'data-filename="{esc(item["path"])}" '
             f'data-local-time="{esc(local_time)}"{map_attributes}>'
-            f'<td class="photo-cell">{file_cell}</td>'
+            f'<td class="photo-cell">{file_cell}{annotation_warning(state, item["id"], item.get("included_in_report", False))}</td>'
             f'<td><div class="photo-details">'
             f"<code>{esc(item.get('photo_key') or '—')}</code>"
             f"<div>{esc(local_time)}</div>"
@@ -1314,8 +1335,8 @@ def handler_class(state, logger, events_path):
         def secure_headers(self, cache_control="no-store"):
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'none'; connect-src 'self'; img-src 'self' data: https://tile.openstreetmap.org "
-                "https://unpkg.com; style-src 'unsafe-inline' https://unpkg.com; "
+                "default-src 'none'; connect-src 'self'; font-src 'self'; img-src 'self' data: https://tile.openstreetmap.org "
+                "https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; "
                 "script-src 'self' https://unpkg.com; form-action 'self'; base-uri 'none'",
             )
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -1332,6 +1353,21 @@ def handler_class(state, logger, events_path):
             self.end_headers()
             self.wfile.write(content)
 
+        def send_bytes(self, content, content_type, status=200, cache_control="no-store"):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(content)))
+            self.secure_headers(cache_control)
+            self.end_headers()
+            self.wfile.write(content)
+
+        def send_json(self, payload, status=200):
+            self.send_bytes(
+                json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                "application/json; charset=utf-8",
+                status,
+            )
+
         def valid_host(self):
             port = self.server.server_port
             return self.headers.get("Host") in {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -1340,6 +1376,36 @@ def handler_class(state, logger, events_path):
             parsed = urlparse(self.path)
             if not self.valid_host():
                 self.send_error(404)
+                return
+            asset_types = {
+                "editor.js": "text/javascript",
+                "annotation-geometry.mjs": "text/javascript",
+                "editor.css": "text/css",
+                "DejaVuSans.ttf": "font/ttf",
+            }
+            asset_name = parsed.path.removeprefix("/assets/")
+            if parsed.path.startswith("/assets/") and asset_name in asset_types:
+                self.send_bytes(
+                    (ASSETS / asset_name).read_bytes(),
+                    asset_types[asset_name],
+                    cache_control="private, max-age=3600",
+                )
+                return
+            if parsed.path.startswith("/annotations/") or parsed.path.startswith("/editor-image/"):
+                photo_id = parsed.path.rsplit("/", 1)[-1]
+                photo = state.photo(photo_id)
+                if photo is None or state.index is None:
+                    self.send_error(404)
+                    return
+                try:
+                    if parsed.path.startswith("/editor-image/"):
+                        self.send_bytes(annotation_image(photo.path), "image/jpeg")
+                    else:
+                        self.send_json(load_annotations(state.index, photo))
+                except AnnotationConflict as exc:
+                    self.send_json({"error": str(exc)}, 409)
+                except (OSError, ValueError) as exc:
+                    self.send_json({"error": str(exc)}, 400)
                 return
             if parsed.path == "/match-status":
                 with state.lock:
@@ -1415,6 +1481,38 @@ def handler_class(state, logger, events_path):
                 return
             if not 0 < length <= MAX_FORM_SIZE:
                 self.send_error(413)
+                return
+            if urlparse(self.path).path.startswith("/annotations/"):
+                if (
+                    self.headers.get_content_type() != "application/json"
+                    or not secrets.compare_digest(
+                        self.headers.get("X-CSRF-Token", ""), state.csrf_token
+                    )
+                ):
+                    self.send_json({"error": "Нет доступа к сохранению аннотаций."}, 403)
+                    return
+                photo = state.photo(urlparse(self.path).path.rsplit("/", 1)[-1])
+                if photo is None or state.index is None:
+                    self.send_error(404)
+                    return
+                if state.match_job["status"] == "running":
+                    self.send_json({"error": "Дождитесь завершения пересчёта."}, 409)
+                    return
+                try:
+                    result = save_annotations(
+                        state.index, photo, json.loads(self.rfile.read(length))
+                    )
+                    product_event(
+                        events_path,
+                        "photo_annotations_saved",
+                        photo_id=photo.id,
+                        elements=len(result["document"]["elements"]),
+                    )
+                    self.send_json(result)
+                except AnnotationConflict as exc:
+                    self.send_json({"error": str(exc)}, 409)
+                except (OSError, ValueError) as exc:
+                    self.send_json({"error": str(exc)}, 400)
                 return
             if self.headers.get_content_type() != "application/x-www-form-urlencoded":
                 self.send_error(415)

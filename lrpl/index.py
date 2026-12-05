@@ -18,7 +18,7 @@ from .metadata import (
     read_photo_clock,
 )
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 ANALYSIS_VERSION = f"{DIFFERENCE_HASH_VERSION}|{PERCEPTUAL_HASH_VERSION}|{SHARPNESS_VERSION}"
 
 
@@ -193,6 +193,48 @@ class LocalIndex:
                     PRAGMA user_version = 7;
                     """
                 )
+                version = 7
+            if version == 7:
+                self.connection.executescript(
+                    """
+                    CREATE TABLE photo_annotations (
+                        photo_id TEXT PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+                        document_json TEXT NOT NULL,
+                        revision INTEGER NOT NULL
+                    );
+                    PRAGMA user_version = 8;
+                    """
+                )
+
+    def photo_annotation(self, photo_id):
+        with self.lock:
+            row = self.connection.execute(
+                "SELECT document_json,revision FROM photo_annotations WHERE photo_id=?", (photo_id,)
+            ).fetchone()
+        return (
+            {"document": json.loads(row["document_json"]), "revision": row["revision"]}
+            if row
+            else None
+        )
+
+    def save_photo_annotation(self, photo_id, document, expected_revision):
+        from .annotations import AnnotationConflict
+
+        with self.lock, self.connection:
+            row = self.connection.execute(
+                "SELECT revision FROM photo_annotations WHERE photo_id=?", (photo_id,)
+            ).fetchone()
+            actual = row["revision"] if row else 0
+            if actual != expected_revision:
+                raise AnnotationConflict("Аннотации изменены в другом окне. Откройте фото заново.")
+            revision = actual + 1
+            cursor = self.connection.execute(
+                "INSERT INTO photo_annotations VALUES (?, ?, ?) ON CONFLICT(photo_id) DO UPDATE SET document_json=excluded.document_json,revision=excluded.revision WHERE revision=?",
+                (photo_id, json.dumps(document, ensure_ascii=False), revision, expected_revision),
+            )
+            if cursor.rowcount != 1:
+                raise AnnotationConflict("Аннотации изменены в другом окне. Откройте фото заново.")
+        return revision
 
     def save_filename_clocks(self, photos):
         with self.lock, self.connection:

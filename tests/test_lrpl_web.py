@@ -201,7 +201,7 @@ def test_state_suggests_offset_and_sends_normalized_utc(tmp_path):
     assert "18.07 12:05:00 +3" in rendered
     assert "12:05:00.000" not in rendered
     assert 'id="results-map"' in rendered
-    assert 'src="/assets/results-map.js?v=confirm-days-1"' in rendered
+    assert 'src="/assets/results-map.js?v=local-editor-1"' in rendered
     assert 'data-latitude="50.00000000"' in rendered
     assert (
         'href="https://nakarte.me/#m=17/50.000000/80.000000&amp;l=O'
@@ -670,6 +670,8 @@ def test_progress_polling_is_allowed_by_page_security_policy():
         for directive in headers["Content-Security-Policy"].split(";")
     )
     assert directives["connect-src"] == "'self'"
+    assert directives["font-src"] == "'self'"
+    assert "'self'" in directives["style-src"]
     assert directives["default-src"] == "'none'"
     assert headers["Cache-Control"] == "no-store"
 
