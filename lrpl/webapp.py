@@ -20,6 +20,7 @@ from .annotations import (
     ASSETS,
     AnnotationConflict,
     annotation_image,
+    default_caption,
     load_annotations,
     save_annotations,
 )
@@ -802,6 +803,23 @@ class AppState:
                 affected.append(item)
         self._sync_results(affected)
 
+    def annotation_context(self, photo_id):
+        if getattr(self, "_caption_results", None) is not self.results:
+            self._caption_results = self.results
+            self._caption_times = {r["id"]: r.get("normalized_at") for r in self.results}
+        moment = self._caption_times.get(photo_id)
+        if moment is None:
+            if getattr(self, "_caption_photos", None) is not self.photos:
+                self._caption_photos = self.photos
+                self._caption_photo_lookup = {p.id: p for p in self.photos}
+            photo = self._caption_photo_lookup.get(photo_id)
+            if photo and photo.captured_at:
+                moment = normalized_time(photo.captured_at, self.offsets.get(photo.camera, 0))
+        if moment is None:
+            return {"date": "Дата неизвестна", "time": "Время неизвестно"}
+        local = moment.astimezone(timezone(timedelta(seconds=self.local_time_offset_seconds)))
+        return {"date": local.strftime("%d.%m.%Y"), "time": local.strftime("%H:%M")}
+
     def photo(self, photo_id):
         return next((photo for photo in self.photos if photo.id == photo_id), None)
 
@@ -879,7 +897,7 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script defer src="/assets/results-map.js?v=map-context-1"></script>'
+        '<script defer src="/assets/results-map.js?v=photo-captions-1"></script>'
         if state.client is not None
         else ""
     )
@@ -932,11 +950,11 @@ summary{{cursor:pointer;color:#1455a8;padding:6px 0}}
 .member form{{margin:0}}.member button{{margin-top:6px}}small{{display:block}}
 @media(max-width:1100px){{.results-layout{{display:flex;flex-direction:column}}.map-panel{{order:-1;width:100%;height:320px;min-height:0;margin-bottom:16px;position:sticky;top:0;z-index:20}}}}
 @media(max-width:900px){{.setup-layout{{grid-template-columns:minmax(0,1fr)}}}}
-</style><link rel="stylesheet" href="/assets/editor.css?v=1"></head><body><main><h1>LRPL</h1>
+</style><link rel="stylesheet" href="/assets/editor.css?v=caption-1"></head><body><main><h1>LRPL</h1>
 <p class="muted">Каталог: <code>{esc(state.photo_root)}</code> · JPEG: {len(state.photos)} · ошибок: {len(state.failures)}</p>
 {error}{content}</main>
 {(ASSETS / "editor.html").read_text().replace('class="annotation-editor"', 'class="annotation-editor" data-csrf="' + esc(state.csrf_token) + '"')}
-<script type="module" src="/assets/editor.js?v=1"></script>
+<script type="module" src="/assets/editor.js?v=caption-1"></script>
 {map_scripts}</body></html>"""
 
 
@@ -1093,22 +1111,27 @@ def inclusion_form(state, photo_id, included, result_page=1):
 def photo_art(state, photo_id, filename, image_class=""):
     saved = state.index.photo_annotation(photo_id) if state.index else None
     document = saved["document"] if saved else {"canvas": {"width": 1, "height": 1}, "elements": []}
+    document = {**document, "caption": document.get("caption", default_caption())}
     return (
         f'<span class="photo-art" data-annotation-photo="{esc(photo_id)}" '
+        f'data-annotation-context="{esc(json.dumps(state.annotation_context(photo_id), ensure_ascii=False))}" '
         f'data-annotation-doc="{esc(json.dumps(document, ensure_ascii=False))}">'
         f'<img class="{image_class}" src="/thumbnail/{esc(photo_id)}" alt="{esc(filename)}" '
         'loading="lazy" decoding="async"><svg aria-hidden="true"></svg></span>'
     )
 
 
+def photo_caption(state, photo_id):
+    saved = state.index.photo_annotation(photo_id) if state.index else None
+    return saved["document"].get("caption", {}).get("text", "") if saved else ""
+
+
 def annotation_warning(state, photo_id, included):
     if not included:
         return ""
     saved = state.index.photo_annotation(photo_id) if state.index else None
-    labels = saved and any(
-        e["type"] == "label" and e["text"].strip() for e in saved["document"]["elements"]
-    )
-    return f'<small class="annotation-warning" data-annotation-warning="{esc(photo_id)}" {"hidden" if labels else ""}>Нет подписей</small>'
+    has_caption = saved and saved["document"].get("caption", {}).get("text", "").strip()
+    return f'<small class="annotation-warning" data-annotation-warning="{esc(photo_id)}" {"hidden" if has_caption else ""}>Нет подписей</small>'
 
 
 def similarity_cards(state, stacks):
@@ -1303,6 +1326,7 @@ def results_table(state, result_page=1):
         rows.append(
             f'<tr class="result-row" tabindex="0" data-photo-row data-photo-id="{esc(item["id"])}" '
             f'data-photo-key="{esc(item.get("photo_key") or "")}" '
+            f'data-caption="{esc(photo_caption(state, item["id"]))}" '
             f'data-filename="{esc(item["path"])}" '
             f'data-local-time="{esc(local_time)}"{map_attributes}>'
             f'<td class="photo-cell">{file_cell}{annotation_warning(state, item["id"], item.get("included_in_report", False))}</td>'
@@ -1386,6 +1410,7 @@ def handler_class(state, logger, events_path):
             asset_types = {
                 "editor.js": "text/javascript",
                 "annotation-geometry.mjs": "text/javascript",
+                "photo-caption.mjs": "text/javascript",
                 "editor.css": "text/css",
                 "DejaVuSans.ttf": "font/ttf",
             }
@@ -1407,7 +1432,12 @@ def handler_class(state, logger, events_path):
                     if parsed.path.startswith("/editor-image/"):
                         self.send_bytes(annotation_image(photo.path), "image/jpeg")
                     else:
-                        self.send_json(load_annotations(state.index, photo))
+                        self.send_json(
+                            {
+                                **load_annotations(state.index, photo),
+                                "display": state.annotation_context(photo.id),
+                            }
+                        )
                 except AnnotationConflict as exc:
                     self.send_json({"error": str(exc)}, 409)
                 except (OSError, ValueError) as exc:
@@ -1517,7 +1547,7 @@ def handler_class(state, logger, events_path):
                         photo_id=photo.id,
                         elements=len(result["document"]["elements"]),
                     )
-                    self.send_json(result)
+                    self.send_json({**result, "display": state.annotation_context(photo.id)})
                 except AnnotationConflict as exc:
                     self.send_json({"error": str(exc)}, 409)
                 except (OSError, ValueError) as exc:

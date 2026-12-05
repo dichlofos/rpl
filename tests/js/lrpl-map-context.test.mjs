@@ -4,7 +4,10 @@ import vm from "node:vm";
 const source = readFileSync(new URL("../../lrpl/results_map.py", import.meta.url), "utf8").split('r"""')[1].split('"""')[0];
 let observation, controls, fits = 0;
 const map = { setView() { return this; }, fitBounds() { fits++; }, invalidateSize() {} };
-const layers = [], labels = [];
+const layers = [], labels = [], handlers = {};
+let photoMarker;
+const row = { dataset: { photoId: "photo-1", latitude: "55", longitude: "37", caption: "Название фотографии", photoKey: "12345678", filename: "photo.jpg" },
+  addEventListener() {}, classList: { toggle() {} }, focus() {} };
 const bounds = valid => ({ isValid: () => valid, extend() { valid = true; }, getCenter: () => [0, 0] });
 const marker = () => ({ bindTooltip(label, options) { labels.push({ label, options }); return this; }, bindPopup() { return this; } });
 const overview = { disabled: false, addEventListener(name, callback) { this.click = callback; } };
@@ -15,13 +18,17 @@ const data = { type: "FeatureCollection", features: [feature("track", "Марш�
 vm.runInNewContext(source, {
   document: {
     querySelector: selector => ({ "#results-map": {}, "#results-map-message": message, "#map-overview": overview })[selector] || null,
-    querySelectorAll: () => [], addEventListener() {},
-    createElement: () => ({ textContent: "", append() {} }),
+    querySelectorAll: selector => selector === "[data-photo-row]" ? [row] : [], addEventListener(name, callback) { handlers[name] = callback; },
+    createElement: () => ({ textContent: "", style: {}, append() {} }),
   },
   L: {
     map: () => map, tileLayer: () => ({ addTo() {} }),
     layerGroup: () => ({ addTo() { return this; }, clearLayers() {} }),
-    latLngBounds: () => bounds(false), circleMarker: marker,
+    latLngBounds: () => bounds(false), circleMarker: () => {
+      photoMarker = { ...marker(), addTo() { return this; }, on() { return this; },
+        setTooltipContent(node) { this.caption = node.textContent; }, setPopupContent(node) { this.popup = node; } };
+      return photoMarker;
+    },
     geoJSON: (_, options) => {
       const layer = { features: [], addTo() { return this; }, getBounds() { return bounds(this.features.length > 0); },
         addData(collection) { this.features.push(...collection.features); collection.features.forEach(f => options.onEachFeature(f, marker())); } };
@@ -43,6 +50,13 @@ assert.equal(labels[1].label.textContent, "Перевал <script>");
 assert.equal(labels[1].options.permanent, true);
 assert.deepEqual(Object.keys(controls), ["Фотографии", "Треки", "Путевые точки"]);
 assert.equal(overview.disabled, false);
+observation([{ target: row, isIntersecting: true }]);
+assert.equal(labels.at(-1).label.textContent, "Название фотографии");
+handlers["lrpl:caption-saved"]({ detail: { photoId: "photo-1", text: "Новое название <script>" } });
+assert.equal(photoMarker.caption, "Новое название <script>");
+assert.equal(row.dataset.caption, "Новое название <script>");
+handlers["lrpl:caption-saved"]({ detail: { photoId: "photo-1", text: "" } });
+assert.equal(photoMarker.caption, "12345678");
 overview.click();
 assert.ok(fits >= 1);
 observation([]);

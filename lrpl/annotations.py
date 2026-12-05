@@ -50,6 +50,34 @@ def _point(value):
     return [_number(v, 0, 1) for v in value]
 
 
+def default_caption():
+    return {
+        "text": "",
+        "dock": "bottom-left",
+        "position": [0, 0],
+        "style": "light-label",
+        "size": 0.04,
+    }
+
+
+def validate_caption(value):
+    if not isinstance(value, dict):
+        raise ValueError("Некорректная подпись фотографии.")  # noqa: TRY004
+    if not isinstance(value.get("text"), str) or len(value["text"]) > 2000:
+        raise ValueError("Подпись фотографии должна содержать не более 2000 символов.")
+    if value.get("dock") not in ("top-left", "top-right", "bottom-left", "bottom-right", "free"):
+        raise ValueError("Неизвестная привязка подписи фотографии.")
+    if value.get("style") not in ("light-label", "dark-label"):
+        raise ValueError("Неизвестный стиль подписи фотографии.")
+    return {
+        "text": value["text"],
+        "dock": value["dock"],
+        "position": _point(value.get("position")),
+        "style": value["style"],
+        "size": _number(value.get("size"), 0.01, 0.15),
+    }
+
+
 def validate_document(document):
     if (
         not isinstance(document, dict)
@@ -74,7 +102,12 @@ def validate_document(document):
         if not isinstance(element, dict):
             raise ValueError("Некорректный элемент.")  # noqa: TRY004
         eid = element.get("id")
-        if not isinstance(eid, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", eid) or eid in ids:
+        if (
+            not isinstance(eid, str)
+            or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", eid)
+            or eid in ids
+            or eid == "__caption__"
+        ):
             raise ValueError("Некорректный или повторяющийся идентификатор элемента.")
         ids.add(eid)
         kind = element.get("type")
@@ -116,7 +149,13 @@ def validate_document(document):
         else:
             raise ValueError("Неизвестный тип элемента.")
         clean.append(item)
-    return {"version": 1, "source_revision": source, "canvas": dict(canvas), "elements": clean}
+    return {
+        "version": 1,
+        "source_revision": source,
+        "canvas": dict(canvas),
+        "elements": clean,
+        "caption": validate_caption(document.get("caption", default_caption())),
+    }
 
 
 def annotation_image(path, max_size=(3200, 2400)):
@@ -137,6 +176,7 @@ def load_annotations(index, photo):
     source = source_info(photo)
     saved = index.photo_annotation(photo.id)
     document = saved["document"] if saved else {"version": 1, **source, "elements": []}
+    document = {**document, "caption": document.get("caption", default_caption())}
     return {
         "document": document,
         "revision": saved["revision"] if saved else 0,

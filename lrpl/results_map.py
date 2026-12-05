@@ -152,6 +152,30 @@ RESULTS_MAP_JS = r"""
   let selected = null;
   let scheduled = false;
 
+  const photoLabel = row => {
+    const label = document.createElement("span");
+    label.textContent = row.dataset.caption?.trim() || row.dataset.photoKey || row.dataset.filename;
+    label.style.whiteSpace = "normal"; label.style.maxWidth = "220px"; label.style.display = "block";
+    return label;
+  };
+  const photoPopup = row => {
+    const popup = document.createElement("div");
+    const name = document.createElement("strong"); name.textContent = row.dataset.caption?.trim() || row.dataset.filename || "Фотография";
+    const file = document.createElement("div"); file.textContent = row.dataset.filename || "";
+    const time = document.createElement("div"); time.textContent = row.dataset.localTime || "";
+    if (row.dataset.caption?.trim()) popup.append(name, file, time);
+    else popup.append(name, time);
+    return popup;
+  };
+  document.addEventListener("lrpl:caption-saved", event => {
+    for (const row of rows) {
+      if (row.dataset.photoId !== event.detail.photoId) continue;
+      row.dataset.caption = event.detail.text;
+      const marker = markers.get(row);
+      if (marker) { marker.setTooltipContent(photoLabel(row)); marker.setPopupContent(photoPopup(row)); }
+    }
+  });
+
   const select = row => {
     selected = row;
     rows.forEach(candidate => candidate.classList.toggle("selected-photo", candidate === row));
@@ -197,16 +221,8 @@ RESULTS_MAP_JS = r"""
         fillColor: "#d62929",
         fillOpacity: 0.95,
       });
-      const popup = document.createElement("div");
-      const name = document.createElement("strong");
-      name.textContent = row.dataset.filename || "Фотография";
-      const time = document.createElement("div");
-      time.textContent = row.dataset.localTime || "";
-      popup.append(name, time);
-      marker.bindPopup(popup).addTo(layer);
-      const label = document.createElement("span");
-      label.textContent = row.dataset.photoKey || row.dataset.filename;
-      marker.bindTooltip(label, { permanent: true, direction: "right", offset: [10, 0] });
+      marker.bindPopup(photoPopup(row)).addTo(layer);
+      marker.bindTooltip(photoLabel(row), { permanent: true, direction: "right", offset: [10, 0] });
       marker.on("click", () => {
         select(row);
         row.focus({ preventScroll: true });

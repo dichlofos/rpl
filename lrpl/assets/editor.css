@@ -30,3 +30,8 @@
 @media(max-width:700px){.annotation-editor{width:100vw;height:100dvh;padding:8px;border-radius:0}.editor-toolbar{gap:4px}.editor-toolbar button{font-size:12px;padding:5px}.editor-properties textarea{width:180px}.editor-properties{gap:5px}.editor-zoom [data-editor-help]{display:none}}
 
 .annotation-warning[hidden]{display:none}
+
+.editor-caption{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0}
+.editor-caption label{display:flex;gap:6px;align-items:center;margin:0;font-size:13px}
+.editor-caption textarea{width:360px;max-width:65vw;font:inherit;padding:4px;resize:vertical}
+.editor-caption select{font:inherit;padding:4px;width:auto}

@@ -1,4 +1,5 @@
-import { renderAnnotations, insertNode, hasLabels } from "/assets/annotation-geometry.mjs?v=3";
+import { renderAnnotations, insertNode } from "/assets/annotation-geometry.mjs?v=caption-1";
+import { captionId, defaultCaption, hasCaption, renderPhotoCaption, snapCaption } from "/assets/photo-caption.mjs?v=1";
 
 const dialog = document.querySelector("#photo-preview-dialog");
 const q = selector => dialog.querySelector(selector);
@@ -6,11 +7,11 @@ const viewport = q(".editor-viewport"), stage = q(".editor-stage"), svg = q("svg
 const textInput = q("[data-editor-text]"), status = q("[data-editor-status]");
 const csrf = dialog.dataset.csrf;
 const latestDocs = new Map();
-let doc, source, revision, photoId, opener, saved = "", selected = null, nodeIndex = null;
+let doc, source, revision, photoId, opener, captionContext, saved = "", selected = null, nodeIndex = null;
 let tool = "select", history = [], future = [], zoom = 1, scale = 1, gesture = null;
 let busy = false, loading = false, sourceChanged = false, pan = false, space = false, generation = 0, lastTap = null;
 const clone = value => JSON.parse(JSON.stringify(value));
-const selectedElement = () => doc?.elements.find(e => e.id === selected);
+const selectedElement = () => selected === captionId ? doc?.caption : doc?.elements.find(e => e.id === selected);
 const dirty = () => doc && JSON.stringify(doc) !== saved;
 function checkpoint(before = doc) {
   history.push(clone(before));
@@ -31,24 +32,32 @@ function properties() {
   if (element) {
     q("[data-editor-style]").value = ["light-label", "white-arrow"].includes(element.style) ? "light" : "dark";
     if (element.type === "label") { q("[data-editor-size]").value = element.size; q("[data-editor-anchor]").value = element.anchor; }
-    else q("[data-editor-line]").value = element.line_type;
+    else if (selected !== captionId) q("[data-editor-line]").value = element.line_type;
+    if (selected === captionId) q("[data-editor-size]").value = element.size;
   }
 }
 function draw(updateProperties = true) {
   if (!doc) return;
   renderAnnotations(svg, doc, { selected, nodeIndex, scale, editing: true });
+  renderPhotoCaption(svg, doc, captionContext, { selected, scale });
   q("[data-editor-undo]").disabled = !history.length || busy || loading;
   q("[data-editor-redo]").disabled = !future.length || busy || loading;
-  q("[data-editor-delete]").disabled = !selected || busy || loading;
+  q("[data-editor-delete]").disabled = !selected || selected === captionId || busy || loading;
   q("[data-editor-save]").disabled = busy || loading || (sourceChanged && !dirty());
-  if (updateProperties) properties();
+  if (updateProperties) {
+    properties();
+    q("[data-photo-caption]").value = doc.caption.text;
+    q("[data-caption-dock]").value = doc.caption.dock;
+  }
+  q("[data-photo-caption]").disabled = busy || loading;
+  q("[data-caption-dock]").disabled = busy || loading;
   const element = selectedElement();
   textInput.disabled = busy || loading || element?.type !== "label";
   q("[data-editor-style]").disabled = busy || loading;
-  q("[data-editor-size]").disabled = busy || loading || (!!element && element.type !== "label");
+  q("[data-editor-size]").disabled = busy || loading || (!!element && element.type !== "label" && selected !== captionId);
   q("[data-editor-line]").disabled = busy || loading || element?.type !== "arrow";
   q("[data-editor-anchor]").disabled = busy || loading || element?.type !== "label";
-  dialog.querySelectorAll("[data-editor-order]").forEach(button => button.disabled = busy || loading || !element);
+  dialog.querySelectorAll("[data-editor-order]").forEach(button => button.disabled = busy || loading || !element || selected === captionId);
 }
 function resize(center = null) {
   if (!doc) return;
@@ -98,7 +107,7 @@ async function openEditor(link) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Не удалось прочитать аннотации");
     if (attempt !== generation || !dialog.open) return;
-    doc = data.document; revision = data.revision; source = data.source; sourceChanged = data.source_changed;
+    doc = data.document; doc.caption ||= defaultCaption(); captionContext = data.display; revision = data.revision; source = data.source; sourceChanged = data.source_changed;
     saved = JSON.stringify(doc);
     if (sourceChanged) {
       status.textContent = "Фото изменилось. Проверьте расположение подписей перед сохранением.";
@@ -149,21 +158,27 @@ svg.addEventListener("pointerdown", event => {
     gesture = { pan: true, x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop };
   } else {
     const hit = event.target.closest("[data-element]");
-    const target = doc.elements.find(e => e.id === hit?.dataset.element);
+    const target = hit?.dataset.element === captionId ? doc.caption : doc.elements.find(e => e.id === hit?.dataset.element);
     if (target && tool === "select") {
+      const targetId = hit.dataset.element;
       const now = performance.now();
-      const double = lastTap && lastTap.id === target.id && now - lastTap.time < 450
+      const double = lastTap && lastTap.id === targetId && now - lastTap.time < 450
         && Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) < 8;
-      lastTap = { id: target.id, time: now, x: event.clientX, y: event.clientY };
+      lastTap = { id: targetId, time: now, x: event.clientX, y: event.clientY };
       if (double && !event.target.hasAttribute("data-node")) {
-        lastTap = null; selected = target.id;
-        if (target.type === "label") { draw(); textInput.focus(); textInput.select(); }
+        lastTap = null; selected = targetId;
+        if (targetId === captionId) { draw(); q("[data-photo-caption]").focus(); q("[data-photo-caption]").select(); }
+        else if (target.type === "label") { draw(); textInput.focus(); textInput.select(); }
         else if (target.points.length < 64) { checkpoint(); nodeIndex = insertNode(target, start, doc.canvas); draw(); }
         event.preventDefault(); return;
       }
-      selected = target.id;
+      selected = targetId;
       nodeIndex = event.target.hasAttribute("data-node") ? Number(event.target.dataset.node) : null;
       gesture = { before: clone(doc), start, selected, nodeIndex };
+      if (selected === captionId) {
+        const block = svg.querySelector("[data-caption-block]").dataset;
+        gesture.captionBox = { x: Number(block.x), y: Number(block.y), width: Number(block.width), height: Number(block.height) };
+      }
       chooseTool("select");
     } else if (tool === "text") {
       if (doc.elements.length >= 200) { status.textContent = "Допускается не более 200 элементов."; return; }
@@ -192,7 +207,14 @@ svg.addEventListener("pointermove", event => {
   }
   const p = point(event), element = selectedElement();
   if (!element) return;
-  if (gesture.nodeIndex !== null) element.points[gesture.nodeIndex] = p;
+  if (selected === captionId) {
+    const box = gesture.captionBox;
+    const dimensions = [box.width / doc.canvas.width, box.height / doc.canvas.height];
+    element.position = [box.x / doc.canvas.width, box.y / doc.canvas.height].map((v, k) => Math.max(0, Math.min(1 - dimensions[k], v + p[k] - gesture.start[k])));
+    element.dock = snapCaption(element.position, dimensions);
+    q("[data-caption-dock]").value = element.dock;
+    status.textContent = element.dock === "free" ? "Свободное положение подписи" : "Подпись привязана к углу фотографии";
+  } else if (gesture.nodeIndex !== null) element.points[gesture.nodeIndex] = p;
   else {
     const original = gesture.before.elements.find(e => e.id === selected);
     const originalPoints = original.type === "label" ? [original.position] : original.points;
@@ -225,7 +247,7 @@ function undo(redo = false) {
 q("[data-editor-undo]").addEventListener("click", () => undo());
 q("[data-editor-redo]").addEventListener("click", () => undo(true));
 function removeSelected() {
-  const element = selectedElement(); if (!element || busy) return;
+  const element = selectedElement(); if (!element || busy || selected === captionId) return;
   checkpoint();
   if (nodeIndex !== null && element.type === "arrow" && element.points.length > 2) {
     element.points.splice(nodeIndex, 1); nodeIndex = null;
@@ -246,11 +268,26 @@ textInput.addEventListener("input", () => {
   element.text = textInput.value; draw(false);
 });
 for (const [selector, update] of [
-  ["[data-editor-style]", (e, value) => e.style = e.type === "label" ? `${value}-label` : value === "light" ? "white-arrow" : "dark-arrow"],
+  ["[data-editor-style]", (e, value) => e.style = (e.type === "label" || selected === captionId) ? `${value}-label` : value === "light" ? "white-arrow" : "dark-arrow"],
   ["[data-editor-anchor]", (e, value) => { if (e.type === "label") e.anchor = value; }],
-  ["[data-editor-size]", (e, value) => { if (e.type === "label") e.size = Number(value); }],
+  ["[data-editor-size]", (e, value) => { if (e.type === "label" || selected === captionId) e.size = Number(value); }],
   ["[data-editor-line]", (e, value) => { if (e.type === "arrow") { e.line_type = value; if (value === "straight") e.points = [e.points[0], e.points.at(-1)]; } }],
 ]) q(selector).addEventListener("change", event => { const element = selectedElement(); if (!element) return; checkpoint(); update(element, event.target.value); nodeIndex = null; draw(); });
+q("[data-caption-select]").addEventListener("click", () => { if (!doc || busy) return; selected = captionId; nodeIndex = null; chooseTool("select"); draw(); });
+q("[data-photo-caption]").addEventListener("beforeinput", () => { if (doc && !busy) checkpoint(); });
+q("[data-photo-caption]").addEventListener("input", event => {
+  if (!doc || busy) return;
+  doc.caption.text = event.target.value; selected = captionId; nodeIndex = null; chooseTool("select"); properties(); draw(false);
+});
+q("[data-caption-dock]").addEventListener("change", event => {
+  if (!doc || busy) return;
+  checkpoint(); doc.caption.dock = event.target.value;
+  if (doc.caption.dock === "free") {
+    const block = svg.querySelector("[data-caption-block]").dataset;
+    doc.caption.position = [Number(block.x) / doc.canvas.width, Number(block.y) / doc.canvas.height];
+  }
+  selected = captionId; nodeIndex = null; chooseTool("select"); draw();
+});
 dialog.addEventListener("keydown", event => {
   if (event.key === "Escape") return;
   if (event.target.closest("input,textarea,select,[contenteditable=true]")) return;
@@ -267,16 +304,19 @@ dialog.addEventListener("keydown", event => {
 dialog.addEventListener("keyup", event => { if (event.code === "Space") space = false; });
 window.addEventListener("blur", () => { space = false; endGesture(true); });
 window.addEventListener("beforeunload", event => { if (dialog.open && dirty()) { event.preventDefault(); event.returnValue = ""; } });
-function updateThumbnails(id, document) {
+function updateThumbnails(id, document, display) {
   latestDocs.set(id, clone(document));
   for (const art of documentRoot.querySelectorAll(".photo-art[data-annotation-photo]")) {
     if (art.dataset.annotationPhoto !== id) continue;
     art.dataset.annotationDoc = JSON.stringify(document);
-    renderAnnotations(art.querySelector("svg"), document, { arrowWeight: 2 });
+    if (display) art.dataset.annotationContext = JSON.stringify(display);
+    paintArt(art);
   }
   for (const warning of documentRoot.querySelectorAll("[data-annotation-warning]")) {
-    if (warning.dataset.annotationWarning === id) warning.hidden = hasLabels(document);
+    if (warning.dataset.annotationWarning === id) warning.hidden = hasCaption(document);
   }
+  for (const row of documentRoot.querySelectorAll("[data-photo-row]")) if (row.dataset.photoId === id) row.dataset.caption = document.caption.text;
+  documentRoot.dispatchEvent(new CustomEvent("lrpl:caption-saved", { detail: { photoId: id, text: document.caption.text } }));
 }
 const documentRoot = document;
 q("[data-editor-save]").addEventListener("click", async () => {
@@ -288,15 +328,28 @@ q("[data-editor-save]").addEventListener("click", async () => {
       body: JSON.stringify({ revision, document: doc }) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Не удалось сохранить");
-    doc = data.document; revision = data.revision; sourceChanged = false; saved = JSON.stringify(doc);
-    updateThumbnails(photoId, doc); status.textContent = "Сохранено локально";
+    doc = data.document; captionContext = data.display; revision = data.revision; sourceChanged = false; saved = JSON.stringify(doc);
+    updateThumbnails(photoId, doc, captionContext); status.textContent = "Сохранено локально";
   } catch (error) { status.textContent = `${error.message} Правки остаются в окне редактора.`; }
   finally { busy = false; draw(false); }
 });
-function paintThumbnails(root) {
-  for (const art of root.querySelectorAll(".photo-art[data-annotation-doc]")) {
-    try { renderAnnotations(art.querySelector("svg"), latestDocs.get(art.dataset.annotationPhoto) || JSON.parse(art.dataset.annotationDoc), { arrowWeight: 2 }); } catch (_) { /* A missing annotation must not hide a photo. */ }
+function paintArt(art) {
+  const image = art.querySelector("img");
+  if (!image.complete || !image.naturalWidth) {
+    if (!art.dataset.captionLoadBound) { art.dataset.captionLoadBound = "true"; image.addEventListener("load", () => paintArt(art), { once: true }); }
+    return;
   }
+  try {
+    let document = latestDocs.get(art.dataset.annotationPhoto) || JSON.parse(art.dataset.annotationDoc);
+    if (document.canvas.width === 1 && document.canvas.height === 1) document = { ...document, canvas: { width: image.naturalWidth, height: image.naturalHeight } };
+    const overlay = art.querySelector("svg");
+    renderAnnotations(overlay, document, { arrowWeight: 2 });
+    renderPhotoCaption(overlay, document, JSON.parse(art.dataset.annotationContext));
+  } catch (_) { /* A missing annotation must not hide a photo. */ }
+}
+function paintThumbnails(root) {
+  if (root.matches?.(".photo-art[data-annotation-doc]")) paintArt(root);
+  for (const art of root.querySelectorAll(".photo-art[data-annotation-doc]")) paintArt(art);
 }
 paintThumbnails(documentRoot);
 new MutationObserver(records => {

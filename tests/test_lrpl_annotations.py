@@ -82,9 +82,12 @@ def test_annotations_are_escaped_in_thumbnails_and_no_labels_is_derived(indexed_
     html = photo_art(state, photo.id, photo.path.name)
     assert "<script>alert" not in html
     assert "&lt;script&gt;" in html
-    assert "hidden" in annotation_warning(state, photo.id, True)
-    doc["elements"][0]["text"] = "  \n "
+    assert "hidden" not in annotation_warning(state, photo.id, True)
+    doc["caption"]["text"] = "Основная подпись"
     save_annotations(index, photo, {"document": doc, "revision": 1})
+    assert "hidden" in annotation_warning(state, photo.id, True)
+    doc["caption"]["text"] = "  \n "
+    save_annotations(index, photo, {"document": doc, "revision": 2})
     assert "hidden" not in annotation_warning(state, photo.id, True)
     # No ready flag or arrow-to-label link is stored in this format.
     stored = json.dumps(index.photo_annotation(photo.id))
@@ -131,3 +134,52 @@ def test_three_arrow_types_and_duplicate_points(indexed_photo):
     doc["elements"][0]["points"] = [[0.1, 0.2], [0.1, 0.2]]
     with pytest.raises(ValueError, match="различные"):
         validate_document(doc)
+
+
+def test_legacy_annotations_gain_empty_corner_caption_without_losing_elements(indexed_photo):
+    from lrpl.annotations import default_caption
+
+    index, photo = indexed_photo
+    doc = load_annotations(index, photo)["document"]
+    doc.pop("caption")
+    doc["elements"] = [label()]
+    index.save_photo_annotation(photo.id, doc, 0)
+    loaded = load_annotations(index, photo)["document"]
+    assert loaded["caption"] == default_caption()
+    assert loaded["elements"] == doc["elements"]
+    loaded["caption"]["text"] = "Моя подпись"
+    loaded["caption"]["date"] = "forged date must not be stored"
+    saved = save_annotations(index, photo, {"document": loaded, "revision": 1})
+    assert saved["document"]["caption"]["text"] == "Моя подпись"
+    assert "date" not in saved["document"]["caption"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"dock": "bad"}, {"position": [-1, 0]}, {"text": 123}, {"size": True}, {"text": "x" * 2001}],
+)
+def test_caption_validation(indexed_photo, bad):
+    index, photo = indexed_photo
+    doc = load_annotations(index, photo)["document"]
+    doc["caption"].update(bad)
+    with pytest.raises(ValueError):
+        save_annotations(index, photo, {"document": doc, "revision": 0})
+
+
+def test_auto_caption_time_uses_corrected_local_time_and_updates(indexed_photo):
+    from datetime import datetime
+
+    index, photo = indexed_photo
+    state = AppState(photo.path.parent, [photo], [], index=index)
+    state.results = [
+        {"id": photo.id, "normalized_at": datetime.fromisoformat("2026-07-18T23:44:59+00:00")}
+    ]
+    state.local_time_offset_seconds = 6 * 3600
+    assert state.annotation_context(photo.id) == {"date": "19.07.2026", "time": "05:44"}
+    state.local_time_offset_seconds = 0
+    assert state.annotation_context(photo.id) == {"date": "18.07.2026", "time": "23:44"}
+    state.results = []
+    assert state.annotation_context(photo.id) == {
+        "date": "Дата неизвестна",
+        "time": "Время неизвестно",
+    }
