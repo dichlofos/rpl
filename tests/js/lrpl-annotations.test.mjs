@@ -116,3 +116,25 @@ const turns = geometry.head.map((p, i, all) => {
 });
 assert.ok(turns.some(v => v < 0) && turns.some(v => v > 0));
 console.log("LRPL arrowheads: concave four-point dart with rear V-notch passed.");
+
+const { pruneEmptyLabels } = await import("../../lrpl/assets/annotation-geometry.mjs");
+const emptyDoc = { caption: { text: "" }, elements: [
+  { id: "blank", type: "label", text: " \n\t " },
+  { id: "editing", type: "label", text: "" },
+  { id: "text", type: "label", text: "Перевал" },
+  { id: "arrow", type: "arrow" },
+] };
+pruneEmptyLabels(emptyDoc, "editing");
+assert.deepEqual(emptyDoc.elements.map(e => e.id), ["editing", "text", "arrow"]);
+pruneEmptyLabels(emptyDoc);
+assert.deepEqual(emptyDoc.elements.map(e => e.id), ["text", "arrow"]);
+assert.deepEqual(emptyDoc.caption, { text: "" });
+console.log("LRPL empty labels: selected draft survives; deselection/save remove blanks without touching photo caption passed.");
+
+const { isShortArrow } = await import("../../lrpl/assets/annotation-geometry.mjs");
+const almostClick = { points: [[0, 0], [7 / canvas.width, 0]] };
+assert.equal(isShortArrow(almostClick, canvas, 1), true);
+assert.equal(isShortArrow(almostClick, canvas, 2), false);
+assert.equal(isShortArrow({ points: [[0, 0], [8 / canvas.width, 0]] }, canvas, 1), false);
+assert.equal(isShortArrow({ points: [[.5, .5], [.5, .5]] }, canvas, 12), true);
+console.log("LRPL arrow creation: sub-8-screen-pixel gestures ignored consistently across zoom levels passed.");

@@ -954,7 +954,7 @@ summary{{cursor:pointer;color:#1455a8;padding:6px 0}}
 <p class="muted">Каталог: <code>{esc(state.photo_root)}</code> · JPEG: {len(state.photos)} · ошибок: {len(state.failures)}</p>
 {error}{content}</main>
 {(ASSETS / "editor.html").read_text().replace('class="annotation-editor"', 'class="annotation-editor" data-csrf="' + esc(state.csrf_token) + '"')}
-<script type="module" src="/assets/editor.js?v=caption-1"></script>
+<script type="module" src="/assets/editor.js?v=clean-drafts-1"></script>
 {map_scripts}</body></html>"""
 
 

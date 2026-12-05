@@ -183,3 +183,13 @@ def test_auto_caption_time_uses_corrected_local_time_and_updates(indexed_photo):
         "date": "Дата неизвестна",
         "time": "Время неизвестно",
     }
+
+
+def test_save_drops_empty_labels_but_keeps_caption_block(indexed_photo):
+    index, photo = indexed_photo
+    doc = load_annotations(index, photo)["document"]
+    doc["elements"] = [label(" \n\t "), {**label("Перевал"), "id": "real-label"}]
+    result = save_annotations(index, photo, {"document": doc, "revision": 0})
+    assert [element["id"] for element in result["document"]["elements"]] == ["real-label"]
+    assert result["document"]["caption"]["text"] == ""
+    assert index.photo_annotation(photo.id)["document"] == result["document"]

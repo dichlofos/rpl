@@ -148,7 +148,8 @@ def validate_document(document):
             )
         else:
             raise ValueError("Неизвестный тип элемента.")
-        clean.append(item)
+        if kind != "label" or text.strip():
+            clean.append(item)
     return {
         "version": 1,
         "source_revision": source,

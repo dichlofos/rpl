@@ -58,6 +58,13 @@ export function insertNode(element, point, canvas) {
   if (element.line_type === "straight") element.line_type = "polyline";
   return at;
 }
+export function isShortArrow(element, canvas, scale, minimumPixels = 8) {
+  const start = element.points[0], end = element.points.at(-1);
+  return Math.hypot((end[0] - start[0]) * canvas.width, (end[1] - start[1]) * canvas.height) * scale < minimumPixels;
+}
+export function pruneEmptyLabels(doc, selected = null) {
+  doc.elements = doc.elements.filter(element => element.type !== "label" || element.id === selected || element.text.trim());
+}
 export function hasLabels(doc) {
   return doc.elements.some(e => e.type === "label" && e.text.trim());
 }

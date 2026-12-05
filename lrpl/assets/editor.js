@@ -1,4 +1,4 @@
-import { renderAnnotations, insertNode } from "/assets/annotation-geometry.mjs?v=arrow-dart-1";
+import { renderAnnotations, insertNode, pruneEmptyLabels, isShortArrow } from "/assets/annotation-geometry.mjs?v=empty-labels-1";
 import { captionId, defaultCaption, hasCaption, renderPhotoCaption, snapCaption } from "/assets/photo-caption.mjs?v=3";
 
 const dialog = document.querySelector("#photo-preview-dialog");
@@ -12,7 +12,12 @@ let tool = "select", history = [], future = [], zoom = 1, scale = 1, gesture = n
 let busy = false, loading = false, sourceChanged = false, pan = false, space = false, generation = 0, lastTap = null;
 const clone = value => JSON.parse(JSON.stringify(value));
 const selectedElement = () => selected === captionId ? doc?.caption : doc?.elements.find(e => e.id === selected);
-const dirty = () => doc && JSON.stringify(doc) !== saved;
+const dirty = () => {
+  if (!doc) return false;
+  // An untouched blank draft is not a meaningful unsaved change.
+  const comparison = { ...doc }; pruneEmptyLabels(comparison);
+  return JSON.stringify(comparison) !== saved;
+};
 function checkpoint(before = doc) {
   history.push(clone(before));
   if (history.length > 100) history.shift();
@@ -38,6 +43,7 @@ function properties() {
 }
 function draw(updateProperties = true) {
   if (!doc) return;
+  pruneEmptyLabels(doc, selected);
   renderAnnotations(svg, doc, { selected, nodeIndex, scale, editing: true });
   renderPhotoCaption(svg, doc, captionContext, { selected, scale });
   q("[data-editor-undo]").disabled = !history.length || busy || loading;
@@ -230,8 +236,7 @@ function endGesture(cancel = false) {
   const old = gesture; gesture = null;
   if (old.pan || !doc) return;
   const element = selectedElement();
-  const tiny = old.creating && Math.hypot((element.points[1][0] - element.points[0][0]) * doc.canvas.width,
-    (element.points[1][1] - element.points[0][1]) * doc.canvas.height) * scale < 5;
+  const tiny = old.creating && isShortArrow(element, doc.canvas, scale);
   if (cancel || tiny) { doc = old.before; selected = null; nodeIndex = null; }
   else if (JSON.stringify(doc) !== JSON.stringify(old.before)) { checkpoint(old.before); if (old.creating) chooseTool("select"); }
   draw();
@@ -242,7 +247,7 @@ function undo(redo = false) {
   if (!doc || busy) return;
   const from = redo ? future : history, to = redo ? history : future;
   if (!from.length) return;
-  to.push(clone(doc)); doc = from.pop(); selected = null; nodeIndex = null; draw();
+  to.push(clone(doc)); doc = from.pop(); selected = doc.elements.find(e => e.type === "label" && !e.text.trim())?.id || null; nodeIndex = null; draw();
 }
 q("[data-editor-undo]").addEventListener("click", () => undo());
 q("[data-editor-redo]").addEventListener("click", () => undo(true));
@@ -321,7 +326,7 @@ function updateThumbnails(id, document, display) {
 const documentRoot = document;
 q("[data-editor-save]").addEventListener("click", async () => {
   if (!doc || busy || loading) return;
-  endGesture(); busy = true; draw(false); status.textContent = "Сохраняем локально…";
+  endGesture(); pruneEmptyLabels(doc); if (!selectedElement()) selected = null; busy = true; draw(false); status.textContent = "Сохраняем локально…";
   try {
     const response = await fetch(`/annotations/${photoId}`, { method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
