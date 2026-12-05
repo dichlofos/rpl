@@ -52,6 +52,9 @@ class FakeCenter:
         self.items = None
         self.batch = None
 
+    def report_map(self, report_id):
+        return {"type": "FeatureCollection", "features": []}
+
     def report_timelines(self, report_id):
         assert report_id == "report-1"
         return {
@@ -201,7 +204,7 @@ def test_state_suggests_offset_and_sends_normalized_utc(tmp_path):
     assert "18.07 12:05:00 +3" in rendered
     assert "12:05:00.000" not in rendered
     assert 'id="results-map"' in rendered
-    assert 'src="/assets/results-map.js?v=local-editor-1"' in rendered
+    assert 'src="/assets/results-map.js?v=map-context-1"' in rendered
     assert 'data-latitude="50.00000000"' in rendered
     assert (
         'href="https://nakarte.me/#m=17/50.000000/80.000000&amp;l=O'
@@ -715,3 +718,30 @@ def test_center_confirmation_uses_compact_endpoint():
     request = opener.requests[0][0]
     assert request.full_url.endswith("/api/reports/report/confirm-photo-days/")
     assert json.loads(request.data) == {"client_id": "batch", "photos": photos}
+
+
+def test_select_report_loads_map_context_without_extra_requests_on_render(tmp_path):
+    class MapCenter(FakeCenter):
+        calls = 0
+
+        def report_map(self, report_id):
+            self.calls += 1
+            return {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [37.8, 55.8]},
+                        "properties": {"kind": "waypoint", "name": "Camp"},
+                    }
+                ],
+            }
+
+    state = AppState(tmp_path, [], [])
+    state.client = MapCenter()
+    state.reports = [{"id": "report-1", "name": "Trip", "track_count": 1}]
+    state.select_report("report-1")
+    assert state.map_context["features"][0]["properties"]["name"] == "Camp"
+    page(state)
+    page(state)
+    assert state.client.calls == 1

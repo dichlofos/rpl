@@ -87,6 +87,10 @@ class CenterClient:
     def list_reports(self):
         return self.request("api/reports/")["reports"]
 
+    def report_map(self, report_id):
+        report_id = quote(str(report_id), safe="")
+        return self.request(f"api/reports/{report_id}/map/")
+
     def report_timelines(self, report_id):
         report_id = quote(str(report_id), safe="")
         return self.request(f"api/reports/{report_id}/track-timelines/")

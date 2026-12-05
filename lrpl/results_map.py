@@ -105,6 +105,50 @@ RESULTS_MAP_JS = r"""
   const visible = new Set();
   const layer = L.layerGroup().addTo(map);
   const markers = new Map();
+  const trackLayer = L.geoJSON(null, {
+    style: feature => ({ color: ["#1769d2", "#8b4db8", "#16856a", "#cd6519"][feature.properties.position % 4], weight: 3, opacity: .8 }),
+    pointToLayer: (feature, point) => L.circleMarker(point, { radius: 4, color: "#1769d2", fillOpacity: 1 }),
+    onEachFeature: (feature, line) => {
+      const name = document.createElement("span"); name.textContent = feature.properties.name;
+      line.bindTooltip(name);
+    },
+  }).addTo(map);
+  const waypointLayer = L.geoJSON(null, {
+    pointToLayer: (feature, point) => L.circleMarker(point, { radius: 5, color: "#875100", weight: 2, fillColor: "#ffd36a", fillOpacity: 1 }),
+    onEachFeature: (feature, marker) => {
+      const name = document.createElement("span"); name.textContent = feature.properties.name;
+      marker.bindTooltip(name, { permanent: true, direction: "right", offset: [7, 0] });
+      const popup = document.createElement("div");
+      const title = document.createElement("strong"); title.textContent = feature.properties.name;
+      const description = document.createElement("div"); description.textContent = feature.properties.description;
+      popup.append(title, description); marker.bindPopup(popup);
+    },
+  }).addTo(map);
+  L.control.layers(null, { "Фотографии": layer, "Треки": trackLayer, "Путевые точки": waypointLayer }, { collapsed: false }).addTo(map);
+  let contextBounds = null;
+  let overviewScrollY = null;
+  const overview = document.querySelector("#map-overview");
+  overview.disabled = true;
+  overview.addEventListener("click", () => {
+    if (contextBounds?.isValid()) {
+      overviewScrollY = window.scrollY;
+      map.fitBounds(contextBounds, { padding: [28, 28], maxZoom: 16 });
+    }
+  });
+  fetch("/map-context", { cache: "no-store" }).then(response => {
+    if (!response.ok) throw new Error("map context unavailable");
+    return response.json();
+  }).then(data => {
+    trackLayer.addData({ type: "FeatureCollection", features: data.features.filter(feature => feature.properties.kind === "track") });
+    waypointLayer.addData({ type: "FeatureCollection", features: data.features.filter(feature => feature.properties.kind === "waypoint") });
+    contextBounds = L.latLngBounds([]);
+    if (trackLayer.getBounds().isValid()) contextBounds.extend(trackLayer.getBounds());
+    if (waypointLayer.getBounds().isValid()) contextBounds.extend(waypointLayer.getBounds());
+    overview.disabled = !contextBounds.isValid();
+    if (contextBounds.isValid() && markers.size === 0) map.fitBounds(contextBounds, { padding: [28, 28], maxZoom: 16 });
+  }).catch(() => {
+    overview.textContent = "Не удалось загрузить треки и точки";
+  });
   let selected = null;
   let scheduled = false;
 
@@ -174,8 +218,11 @@ RESULTS_MAP_JS = r"""
     if (selected) select(selected);
     message.hidden = count > 0;
     message.textContent = "У видимых строк нет вычисленных координат.";
-    if (count === 1) map.setView(bounds.getCenter(), 17, { animate: false });
-    else if (count > 1) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 17, animate: false });
+    if (overviewScrollY === null || Math.abs(window.scrollY - overviewScrollY) > 2) {
+      overviewScrollY = null;
+      if (count === 1) map.setView(bounds.getCenter(), 17, { animate: false });
+      else if (count > 1) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 17, animate: false });
+    }
   };
 
   const scheduleUpdate = () => {

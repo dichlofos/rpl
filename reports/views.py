@@ -174,3 +174,44 @@ def interpolate_positions(request, public_id):
             "results": interpolate_report_items(report, items, max_gap_seconds=max_gap_seconds),
         }
     )
+
+
+@never_cache
+@require_GET
+def report_map(request, public_id):
+    report, error = private_report(request, public_id)
+    if error:
+        return error
+    features = []
+    links = report.track_links.select_related("track").only(
+        "position", "track__public_id", "track__name", "track__geojson"
+    )
+    for link in links:
+        track = link.track
+        properties = {
+            "track_id": str(track.public_id),
+            "track_name": track.name,
+            "position": link.position,
+        }
+        if track.geojson.get("geometry"):
+            features.append(
+                {
+                    "type": "Feature",
+                    "geometry": track.geojson["geometry"],
+                    "properties": {**properties, "kind": "track", "name": track.name},
+                }
+            )
+        for point in track.geojson.get("waypoints", []):
+            features.append(
+                {
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": point["coordinates"]},
+                    "properties": {
+                        **properties,
+                        "kind": "waypoint",
+                        "name": point.get("name") or "Без названия",
+                        "description": point.get("description") or "",
+                    },
+                }
+            )
+    return JsonResponse({"type": "FeatureCollection", "features": features})

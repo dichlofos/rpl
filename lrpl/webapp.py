@@ -139,6 +139,7 @@ class AppState:
         self.offsets = {}
         self.local_time_offset_seconds = 0
         self.suggested_local_time_offset_seconds = 0
+        self.map_context = {"type": "FeatureCollection", "features": []}
         self.track_starts = {}
         self.track_days = {}
         self.calendar_days = {}
@@ -168,6 +169,7 @@ class AppState:
             self.offsets = {}
             self.local_time_offset_seconds = 0
             self.suggested_local_time_offset_seconds = 0
+            self.map_context = {"type": "FeatureCollection", "features": []}
             self.track_starts = {}
             self.track_days = {}
             self.calendar_days = {}
@@ -178,6 +180,7 @@ class AppState:
         if report_id not in {report["id"] for report in self.reports}:
             raise ValueError("Выбран неизвестный отчёт.")
         timeline = self.client.report_timelines(report_id)
+        map_context = self.client.report_map(report_id)
         intervals = []
         track_starts = {}
         for track in timeline["tracks"]:
@@ -242,6 +245,7 @@ class AppState:
             self.offsets = {}
             self.local_time_offset_seconds = suggested_local_offset
             self.suggested_local_time_offset_seconds = suggested_local_offset
+            self.map_context = map_context
             self.track_starts = track_starts
             self.update_day_calendar(suggested_local_offset)
             self.similarity_stacks = []
@@ -875,7 +879,7 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script defer src="/assets/results-map.js?v=local-editor-1"></script>'
+        '<script defer src="/assets/results-map.js?v=map-context-1"></script>'
         if state.client is not None
         else ""
     )
@@ -917,6 +921,7 @@ code{{font-size:13px}}.summary span{{display:inline-block;margin-right:18px}}
 .photo-name{{display:block;max-width:266px;margin-top:4px;overflow-wrap:anywhere}}
 body.preview-open{{overflow:hidden}}
 .map-panel{{grid-area:map;position:sticky;top:12px;height:calc(100vh - 24px);min-height:420px}}
+.map-overview{{position:absolute;z-index:500;bottom:24px;left:12px;margin:0;padding:6px 10px;background:white;border:1px solid #aaa;border-radius:4px;box-shadow:0 1px 5px #0003}}
 #results-map{{height:100%;border:1px solid #cfd4da;border-radius:8px;background:#e8ebee}}
 #results-map-message{{position:absolute;z-index:500;top:12px;left:50%;transform:translateX(-50%);padding:8px 12px;background:#fff;border-radius:6px;box-shadow:0 1px 5px #0004;text-align:center}}
 .inline-stack{{max-width:100%;overflow:hidden}}
@@ -1323,7 +1328,8 @@ def results_table(state, result_page=1):
 {navigation}
 <form method="post" action="/confirm-days">{csrf(state)}<button type="submit">Подтвердить все предложенные дни</button></form>
 {collapsed_summary}<div class="results-layout"><aside class="map-panel"><div id="results-map"></div>
-<div id="results-map-message">Определяем видимые фотографии…</div></aside>
+<div id="results-map-message">Определяем видимые фотографии…</div>
+<button type="button" class="map-overview" id="map-overview">Показать путешествие</button></aside>
 <div class="results-table"><table><thead><tr><th>Фото</th><th>Сведения и день</th></tr></thead>
 <tbody>{"".join(rows)}</tbody></table>{"".join(templates.values())}{navigation}</div></div></section>"""
 
@@ -1406,6 +1412,9 @@ def handler_class(state, logger, events_path):
                     self.send_json({"error": str(exc)}, 409)
                 except (OSError, ValueError) as exc:
                     self.send_json({"error": str(exc)}, 400)
+                return
+            if parsed.path == "/map-context":
+                self.send_json(state.map_context)
                 return
             if parsed.path == "/match-status":
                 with state.lock:

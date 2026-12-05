@@ -149,13 +149,20 @@ class ReportTests(TestCase):
         self.client.force_login(self.stranger)
         self.assertNotContains(self.client.get(reverse("journeys:list")), "High Alay")
         self.assertEqual(self.client.get(detail).status_code, 404)
-        self.assertEqual(self.client.post(
-            reverse("journeys:edit", args=[self.report.public_id]),
-            {"name": "Hijacked"},
-        ).status_code, 403)
-        self.assertEqual(self.client.post(
-            reverse("journeys:tracks", args=[self.report.public_id]), {},
-        ).status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                reverse("journeys:edit", args=[self.report.public_id]),
+                {"name": "Hijacked"},
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("journeys:tracks", args=[self.report.public_id]),
+                {},
+            ).status_code,
+            403,
+        )
         self.client.force_login(self.owner)
         self.assertContains(self.client.get(detail), "High Alay")
         self.assertContains(self.client.get(reverse("journeys:list")), "High Alay")
@@ -163,20 +170,34 @@ class ReportTests(TestCase):
     def test_journey_creation_and_editing_preserve_source_group(self):
         self.client.force_login(self.owner)
         foreign_group = TrackGroup.objects.create(name="Private", owner=self.stranger)
-        response = self.client.post(reverse("journeys:create"), {
-            "name": "Invalid", "track_group": foreign_group.pk,
-        })
+        response = self.client.post(
+            reverse("journeys:create"),
+            {
+                "name": "Invalid",
+                "track_group": foreign_group.pk,
+            },
+        )
         self.assertEqual(response.status_code, 200)
         self.assertFalse(TravelReport.objects.filter(name="Invalid").exists())
-        response = self.client.post(reverse("journeys:create"), {
-            "name": "New trip", "description": "Test", "track_group": self.group.pk,
-        })
+        response = self.client.post(
+            reverse("journeys:create"),
+            {
+                "name": "New trip",
+                "description": "Test",
+                "track_group": self.group.pk,
+            },
+        )
         created = TravelReport.objects.get(name="New trip")
         self.assertRedirects(response, reverse("journeys:tracks", args=[created.public_id]))
         self.assertEqual(created.owner, self.owner)
-        self.client.post(reverse("journeys:edit", args=[created.public_id]), {
-            "name": "Renamed", "description": "Updated", "track_group": foreign_group.pk,
-        })
+        self.client.post(
+            reverse("journeys:edit", args=[created.public_id]),
+            {
+                "name": "Renamed",
+                "description": "Updated",
+                "track_group": foreign_group.pk,
+            },
+        )
         created.refresh_from_db()
         self.assertEqual(created.name, "Renamed")
         self.assertEqual(created.track_group, self.group)
@@ -185,21 +206,62 @@ class ReportTests(TestCase):
         self.client.force_login(self.owner)
         url = reverse("journeys:tracks", args=[self.report.public_id])
         payload = {
-            f"selected_{self.first.pk}": "on", f"position_{self.first.pk}": "20",
-            f"selected_{self.second.pk}": "on", f"position_{self.second.pk}": "10",
-            f"selected_{self.foreign.pk}": "on", f"position_{self.foreign.pk}": "1",
+            f"selected_{self.first.pk}": "on",
+            f"position_{self.first.pk}": "20",
+            f"selected_{self.second.pk}": "on",
+            f"position_{self.second.pk}": "10",
+            f"selected_{self.foreign.pk}": "on",
+            f"position_{self.foreign.pk}": "1",
         }
         response = self.client.post(url, payload)
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(list(self.report.track_links.values_list("track_id", flat=True)),
-                         [self.second.pk, self.first.pk])
+        self.assertEqual(
+            list(self.report.track_links.values_list("track_id", flat=True)),
+            [self.second.pk, self.first.pk],
+        )
         payload[f"position_{self.first.pk}"] = "10"
         self.assertEqual(self.client.post(url, payload).status_code, 200)
         self.assertEqual(self.report.track_links.count(), 2)
         delete_group(self.owner, self.group.pk)
         self.assertContains(self.client.get(url), self.first.name)
-        self.assertEqual(self.client.post(url, {
-            f"selected_{self.first.pk}": "on", f"position_{self.first.pk}": "1",
-        }).status_code, 302)
-        self.assertEqual(list(self.report.track_links.values_list("track_id", flat=True)),
-                         [self.first.pk])
+        self.assertEqual(
+            self.client.post(
+                url,
+                {
+                    f"selected_{self.first.pk}": "on",
+                    f"position_{self.first.pk}": "1",
+                },
+            ).status_code,
+            302,
+        )
+        self.assertEqual(
+            list(self.report.track_links.values_list("track_id", flat=True)), [self.first.pk]
+        )
+
+    def test_map_api_is_private_and_contains_only_selected_tracks_and_waypoints(self):
+        points = Track.objects.create(
+            name="Waypoints", owner=self.owner, gpx_file=SimpleUploadedFile("points.gpx", ONLY_WPT)
+        )
+        assign_track(self.owner, points.pk, self.group.pk)
+        set_report_tracks(self.owner, self.report.pk, [self.second.pk, points.pk, self.first.pk])
+        url = reverse("reports:map", args=[self.report.public_id])
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.client.force_login(self.stranger)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.owner)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        features = response.json()["features"]
+        self.assertEqual(response.json()["type"], "FeatureCollection")
+        self.assertEqual(
+            [f["properties"]["kind"] for f in features], ["track", "waypoint", "track"]
+        )
+        self.assertEqual(features[0]["geometry"], self.second.geojson["geometry"])
+        self.assertEqual(features[1]["geometry"], {"type": "Point", "coordinates": [37.8, 55.8]})
+        self.assertEqual(features[1]["properties"]["name"], "Camp")
+        self.assertEqual(features[1]["properties"]["description"], "Water")
+        self.assertNotContains(response, str(self.unselected.public_id))
+        self.assertNotContains(response, str(self.foreign.public_id))
+        # Map context does not require timed track points or a derived timeline.
+        TrackTimeline.objects.filter(track__in=[self.first, self.second]).delete()
+        self.assertEqual(self.client.get(url).json(), response.json())
