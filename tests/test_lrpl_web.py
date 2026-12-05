@@ -204,7 +204,7 @@ def test_state_suggests_offset_and_sends_normalized_utc(tmp_path):
     assert "18.07 12:05:00 +3" in rendered
     assert "12:05:00.000" not in rendered
     assert 'id="results-map"' in rendered
-    assert 'src="/assets/results-map.js?v=photo-toggles-1"' in rendered
+    assert 'src="/assets/results-map.js?v=frozen-photos-1"' in rendered
     assert 'data-latitude="50.00000000"' in rendered
     assert (
         'href="https://nakarte.me/#m=17/50.000000/80.000000&amp;l=O'
@@ -799,3 +799,46 @@ def test_hidden_photos_persist_and_only_appear_when_requested(tmp_path):
     assert f'data-photo-id="{photo_id}"' in results_table(resumed)
     assert reopened.hidden_photos(batch_id) == set()
     reopened.close()
+
+
+def test_frozen_photo_stays_on_map_and_persists(tmp_path):
+    from lrpl.webapp import results_table, review_results
+
+    make_jpeg(tmp_path / "photo.jpg")
+    index = LocalIndex(tmp_path / "index.sqlite3")
+    photos, _ = index.scan(tmp_path)
+    state = AppState(tmp_path, photos, [], index=index)
+    state.client = FakeCenter()
+    state.reports = [{"id": "report-1", "name": "Trip", "track_count": 1}]
+    state.select_report("report-1")
+    state.match({"0": "-03:00"}, 900)
+    photo_id = photos[0].id
+    assert "Больше не трогаем" not in results_table(state)
+    with pytest.raises(ValueError, match="включённое в отчёт"):
+        state.set_photo_frozen(photo_id, True)
+    state.set_report_inclusion(photo_id, True)
+    assert "Больше не трогаем" in results_table(state)
+    state.set_photo_frozen(photo_id, True)
+    assert review_results(state)[0] == []
+    rendered = results_table(state)
+    assert "data-frozen-map" in rendered
+    assert 'class="result-row"' not in rendered
+    assert f"/thumbnail/{photo_id}" not in rendered
+    shown = results_table(state, show_frozen=True)
+    assert 'class="result-row"' in shown
+    assert "Разморозить" in shown
+    assert "show_frozen=1#days" in shown
+    state.match({"0": "-03:00"}, 900)
+    assert state.results[0]["frozen"]
+    resumed = AppState(tmp_path, photos, [], index=index)
+    resumed.client = FakeCenter()
+    resumed.reports = state.reports
+    resumed.select_report("report-1")
+    assert resumed.results[0]["frozen"]
+    state.set_photo_hidden(photo_id, True)
+    assert "data-frozen-map" not in results_table(state)
+    state.set_photo_hidden(photo_id, False)
+    state.set_report_inclusion(photo_id, False)
+    assert not state.results[0]["frozen"]
+    assert index.frozen_photos(state.batch_id) == set()
+    index.close()

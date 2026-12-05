@@ -18,7 +18,7 @@ from .metadata import (
     read_photo_clock,
 )
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 ANALYSIS_VERSION = f"{DIFFERENCE_HASH_VERSION}|{PERCEPTUAL_HASH_VERSION}|{SHARPNESS_VERSION}"
 
 
@@ -213,6 +213,30 @@ class LocalIndex:
                     PRAGMA user_version = 9;
                     """
                 )
+                version = 9
+            if version == 9:
+                self.connection.executescript("""
+                    ALTER TABLE batch_photos ADD COLUMN frozen INTEGER NOT NULL DEFAULT 0;
+                    PRAGMA user_version = 10;
+                """)
+
+    def frozen_photos(self, batch_id):
+        with self.lock:
+            return {
+                row[0]
+                for row in self.connection.execute(
+                    "SELECT photo_id FROM batch_photos WHERE batch_id=? AND frozen=1", (batch_id,)
+                )
+            }
+
+    def set_photo_frozen(self, batch_id, photo_id, frozen):
+        with self.lock, self.connection:
+            cursor = self.connection.execute(
+                "UPDATE batch_photos SET frozen=? WHERE batch_id=? AND photo_id=? AND (included_in_report=1 OR ?=0)",
+                (int(frozen), batch_id, photo_id, int(frozen)),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Заморозить можно только фото, включённое в отчёт.")
 
     def hidden_photos(self, batch_id):
         with self.lock:

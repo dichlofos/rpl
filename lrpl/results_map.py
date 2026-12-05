@@ -61,10 +61,14 @@ RESULTS_MAP_JS = r"""
   document.addEventListener("submit", event => {
     const form = event.target;
     const action = new URL(event.submitter?.getAttribute("formaction") || form.action, form.action).pathname;
-    if (["/set-hidden", "/set-day", "/set-inclusion", "/choose-similar", "/keep-similar", "/confirm-days"].includes(action)
+    if (["/set-frozen", "/set-hidden", "/set-day", "/set-inclusion", "/choose-similar", "/keep-similar", "/confirm-days"].includes(action)
         && new URLSearchParams(location.search).get("show_hidden") === "1") {
       const field = form.elements.show_hidden || document.createElement("input");
       field.type = "hidden"; field.name = "show_hidden"; field.value = "1"; form.append(field);
+    }
+    if (new URLSearchParams(location.search).get("show_frozen") === "1" && action !== "/") {
+      const field = form.elements.show_frozen || document.createElement("input");
+      field.type = "hidden"; field.name = "show_frozen"; field.value = "1"; form.append(field);
     }
     if (["/match", "/select-report", "/confirm-days"].includes(action)) {
       const button = event.submitter || form.querySelector('button[type="submit"]');
@@ -74,7 +78,7 @@ RESULTS_MAP_JS = r"""
         : action === "/select-report" ? "Открываем путешествие…" : "Пересчитываем привязку…";
       return;
     }
-    if (!["/set-hidden", "/set-day", "/set-inclusion", "/choose-similar", "/keep-similar"].includes(action)) return;
+    if (!["/set-frozen", "/set-hidden", "/set-day", "/set-inclusion", "/choose-similar", "/keep-similar"].includes(action)) return;
     const page = new URLSearchParams(location.search).get("page") || "1";
     const input = form.elements.return_page || document.createElement("input");
     input.type = "hidden";
@@ -83,7 +87,7 @@ RESULTS_MAP_JS = r"""
     form.append(input);
     try {
       const photoRow = form.closest("[data-photo-row]");
-      const day = action === "/set-hidden" || action === "/set-day" || (action === "/set-inclusion" && photoRow);
+      const day = action === "/set-frozen" || action === "/set-hidden" || action === "/set-day" || (action === "/set-inclusion" && photoRow);
       const anchor = day ? photoRow : form.closest(".similarity-row");
       sessionStorage.setItem(storageKey, JSON.stringify({
         path: location.pathname, y: window.scrollY,
@@ -234,7 +238,7 @@ RESULTS_MAP_JS = r"""
     const bounds = L.latLngBounds([]);
     let count = 0;
     for (const row of rows) {
-      if (!visible.has(row)) continue;
+      if (!visible.has(row) && !("frozenMap" in row.dataset)) continue;
       const latitude = Number(row.dataset.latitude);
       const longitude = Number(row.dataset.longitude);
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
@@ -279,7 +283,8 @@ RESULTS_MAP_JS = r"""
     }
     scheduleUpdate();
   }, { threshold: 0.05 });
-  rows.forEach(row => observer.observe(row));
+  rows.forEach(row => { if (!("frozenMap" in row.dataset)) observer.observe(row); });
+  scheduleUpdate();
   window.addEventListener("resize", () => map.invalidateSize());
   setTimeout(() => map.invalidateSize(), 0);
 })();

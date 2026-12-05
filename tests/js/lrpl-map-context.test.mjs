@@ -65,3 +65,9 @@ observation([]);
 assert.equal(layers[0].features.length, 1);
 assert.equal(layers[1].features.length, 1);
 console.log("LRPL map: independent track/waypoint layers, safe permanent names and overview passed.");
+row.dataset.frozenMap = "";
+const labelCount = labels.length;
+observation([{ target: row, isIntersecting: false }]);
+assert.ok(labels.length > labelCount); // Frozen markers survive even with no visible table row.
+assert.equal(labels.at(-1).label.textContent, "12345678");
+console.log("LRPL frozen photos: marker remains on the map outside visible rows passed.");

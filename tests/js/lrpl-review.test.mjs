@@ -194,3 +194,20 @@ for (const action of ["set-hidden", "set-day", "set-inclusion", "choose-similar"
   assert.equal(fields.find(field => field.name === "return_page").value, "2");
 }
 console.log("LRPL hidden photos: checkbox submission and filter/day preservation passed.");
+vm.runInNewContext(source, {
+  document, URL, URLSearchParams,
+  location: { pathname: "/", search: "?page=2&show_frozen=1&show_hidden=1" },
+  window: { scrollY: 200, requestAnimationFrame: cb => cb(), scrollTo: () => {} },
+  sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+});
+const frozenFields = [];
+handlers.submit({ target: {
+  action: "http://127.0.0.1:8123/set-frozen",
+  elements: { photo_id: { value: "photo-one" } },
+  closest: () => row,
+  append: field => frozenFields.push(field),
+} });
+assert.equal(frozenFields.find(field => field.name === "show_frozen").value, "1");
+assert.equal(frozenFields.find(field => field.name === "show_hidden").value, "1");
+assert.equal(frozenFields.find(field => field.name === "return_page").value, "2");
+console.log("LRPL freeze: both filters and selected day survive toggle passed.");
