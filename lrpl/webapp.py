@@ -949,6 +949,8 @@ code{{font-size:13px}}.summary span{{display:inline-block;margin-right:18px}}
 .day-navigation table{{width:auto}}
 .day-navigation td{{white-space:nowrap;padding:4px 16px 4px 0}}
 .day-navigation a[aria-current=page]{{font-weight:700;color:#20242a;text-decoration:none}}
+.day-included{{color:#166534;font-weight:700}}
+.day-unreviewed{{color:#991b1b}}
 .day-navigation caption{{text-align:left;color:#626b76;font-size:13px}}
 .results-layout{{display:grid;grid-template-columns:minmax(520px,.9fr) minmax(340px,1.1fr);grid-template-areas:"table map";gap:18px;align-items:start}}
 .results-table{{grid-area:table;min-width:0;overflow-x:auto}}
@@ -1294,8 +1296,10 @@ def day_navigation(state, result_page, show_hidden=False, show_frozen=False):
         current = ' aria-current="page"' if number == result_page else ""
         cells.append(
             f'<td><a href="/?page={number}{hidden_query}#days"{current}>{label}</a>'
-            f'<span class="muted"> {esc(dates_label)} · в отчёте: {included}'
-            f" · не разобрано: {unreviewed} · всего: {len(items)}</span></td>"
+            f'<span class="muted"> {esc(dates_label)} · '
+            f'<strong class="day-included" title="В отчёте" aria-label="В отчёте: {included}">{included}</strong> / '
+            f'<span class="day-unreviewed" title="Не разобрано" aria-label="Не разобрано: {unreviewed}">{unreviewed}</span> / '
+            f'<span title="Всего фото" aria-label="Всего фото: {len(items)}">{len(items)}</span></span></td>'
         )
     rows = []
     for row in range(min(5, len(cells))):
@@ -1309,7 +1313,7 @@ def day_navigation(state, result_page, show_hidden=False, show_frozen=False):
         )
     return (
         '<nav class="day-navigation" aria-label="Дни путешествия">'
-        "<table><caption>Фотографии по дням: в отчёте · не разобрано · всего</caption><tbody>"
+        "<table><caption>Фотографии по дням: в отчёте / не разобрано / всего</caption><tbody>"
         + "".join(rows)
         + "</tbody></table></nav>"
     )
