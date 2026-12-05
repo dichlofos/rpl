@@ -52,6 +52,7 @@ assert.deepEqual(Object.keys(controls), ["Фотографии", "Треки", "
 assert.equal(overview.disabled, false);
 observation([{ target: row, isIntersecting: true }]);
 assert.equal(labels.at(-1).label.textContent, "Название фотографии");
+assert.equal(labels.at(-1).label.style.maxWidth, "660px");
 handlers["lrpl:caption-saved"]({ detail: { photoId: "photo-1", text: "Новое название <script>" } });
 assert.equal(photoMarker.caption, "Новое название <script>");
 assert.equal(row.dataset.caption, "Новое название <script>");

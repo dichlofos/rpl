@@ -155,7 +155,7 @@ RESULTS_MAP_JS = r"""
   const photoLabel = row => {
     const label = document.createElement("span");
     label.textContent = row.dataset.caption?.trim() || row.dataset.photoKey || row.dataset.filename;
-    label.style.whiteSpace = "normal"; label.style.maxWidth = "220px"; label.style.display = "block";
+    label.style.whiteSpace = "normal"; label.style.maxWidth = "660px"; label.style.display = "block";
     return label;
   };
   const photoPopup = row => {

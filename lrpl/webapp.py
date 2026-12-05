@@ -897,7 +897,7 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script defer src="/assets/results-map.js?v=photo-captions-1"></script>'
+        '<script defer src="/assets/results-map.js?v=wide-map-captions-1"></script>'
         if state.client is not None
         else ""
     )
