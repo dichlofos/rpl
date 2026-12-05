@@ -197,7 +197,7 @@ def test_state_suggests_offset_and_sends_normalized_utc(tmp_path):
     assert "18.07 12:05:00 +3" in rendered
     assert "12:05:00.000" not in rendered
     assert 'id="results-map"' in rendered
-    assert 'src="/assets/results-map.js?v=unified-match-1"' in rendered
+    assert 'src="/assets/results-map.js?v=live-progress-1"' in rendered
     assert 'data-latitude="50.00000000"' in rendered
     assert (
         'href="https://nakarte.me/#m=17/50.000000/80.000000&amp;l=O'
@@ -628,7 +628,7 @@ def test_background_match_progress_duplicate_guard_and_failure(tmp_path):
         assert entered.wait(5)
         assert not state.start_match({"0": "-03:00"}, 900, 3 * 3600)
         rendered = page(state)
-        assert 'progress max="5" value="2"' in rendered
+        assert '<progress aria-label="Обработано фотографий">' in rendered
         assert "Этап 3 из 5" in rendered
         assert 'http-equiv="refresh"' in rendered
         assert "disabled>Привязать фотографии" in rendered

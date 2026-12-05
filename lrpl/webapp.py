@@ -5,6 +5,7 @@ import json
 import logging
 import secrets
 import threading
+import time
 import webbrowser
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
@@ -328,7 +329,17 @@ class AppState:
             }
 
     def recover_times(self):
-        recovered = recover_filename_times(self.photos)
+        def progress(phase, current, total, recovered):
+            label = "Проверяем имена и EXIF" if phase == "references" else "Восстанавливаем время"
+            self.match_progress(
+                1,
+                f"{label}: {current} из {total}. Восстановлено: {recovered}.",
+                current=current,
+                total=total,
+            )
+
+        recovered = recover_filename_times(self.photos, progress=progress)
+        self.match_progress(1, f"Сохраняем восстановленное время: {len(recovered)} фото…")
         if self.index is not None:
             self.index.save_filename_clocks(recovered)
         by_id = {photo.id: photo for photo in recovered}
@@ -360,6 +371,7 @@ class AppState:
                 return False
             if self.similarity_job["status"] == "running":
                 raise ValueError("Дождитесь завершения анализа похожих кадров.")
+            self.match_started_at = time.monotonic()
             self.match_job = {
                 "status": "running",
                 "step": 1,
@@ -396,10 +408,16 @@ class AppState:
                     "message": "Готово: привязка и логические дни сохранены.",
                 }
 
-    def match_progress(self, step, message):
+    def match_progress(self, step, message, *, current=None, total=None):
         with self.lock:
             if self.match_job["status"] == "running":
-                self.match_job = {"status": "running", "step": step, "message": message}
+                self.match_job = {
+                    "status": "running",
+                    "step": step,
+                    "message": message,
+                    "current": current,
+                    "total": total,
+                }
 
     def match(self, offset_values, max_gap_seconds, local_time_offset_seconds=None):
         offsets = {
@@ -416,7 +434,12 @@ class AppState:
         local_results = []
         for number, photo in enumerate(self.photos, 1):
             if number % 100 == 0:
-                self.match_progress(2, f"Подготавливаем фотографии: {number} из {len(self.photos)}")
+                self.match_progress(
+                    2,
+                    f"Подготавливаем фотографии: {number} из {len(self.photos)}",
+                    current=number,
+                    total=len(self.photos),
+                )
             moment = (
                 normalized_time(photo.captured_at, offsets[photo.camera])
                 if photo.captured_at
@@ -825,7 +848,7 @@ def page(state, result_page=1):
     error = f'<div class="error">{esc(state.error)}</div>' if state.error else ""
     content = connect_form(state) if state.client is None else workspace(state, result_page)
     refresh = (
-        '<meta http-equiv="refresh" content="3">'
+        '<meta http-equiv="refresh" content="2">'
         if state.similarity_job["status"] == "running" or state.match_job["status"] == "running"
         else ""
     )
@@ -836,7 +859,7 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script src="/assets/results-map.js?v=unified-match-1"></script>'
+        '<script src="/assets/results-map.js?v=live-progress-1"></script>'
         if state.client is not None
         else ""
     )
@@ -958,13 +981,16 @@ def workspace(state, result_page=1):
     job = dict(state.match_job)
     progress = ""
     if job["status"] != "idle":
-        bar = (
-            f'<progress max="5" value="{job["step"] - 1}" aria-label="Этапы привязки"></progress>'
-            f" Этап {job['step']} из 5. "
-            if matching
-            else ""
+        if matching:
+            counter = f' max="{job["total"]}" value="{job["current"]}"' if job.get("total") else ""
+            bar = f'<progress{counter} aria-label="Обработано фотографий"></progress> '
+        else:
+            bar = ""
+        progress = (
+            f'<div role="status" aria-live="polite" data-match-progress="{job["status"]}">'
+            f"{bar}<span data-match-message>{esc(job['message'])}</span>"
+            f"<small data-match-elapsed>Этап {job['step']} из 5</small></div>"
         )
-        progress = f'<div role="status" aria-live="polite">{bar}{esc(job["message"])}</div>'
     calibration = f"""<section class="card" id="calibration"><h2>2. Калибровка времени</h2>
 {saved_notice}{progress}<p role="status">{esc(state.recovery_notice)}</p><form method="post" action="/match">{csrf(state)}
 <table><thead><tr><th>Камера</th><th>Фото</th><th>Со временем</th><th>С timezone</th><th>Поправка</th></tr></thead>
@@ -1305,6 +1331,22 @@ def handler_class(state, logger, events_path):
             parsed = urlparse(self.path)
             if not self.valid_host():
                 self.send_error(404)
+                return
+            if parsed.path == "/match-status":
+                with state.lock:
+                    job = dict(state.match_job)
+                    job["elapsed_seconds"] = (
+                        int(time.monotonic() - state.match_started_at)
+                        if hasattr(state, "match_started_at")
+                        else 0
+                    )
+                content = json.dumps(job, ensure_ascii=False).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(content)))
+                self.secure_headers()
+                self.end_headers()
+                self.wfile.write(content)
                 return
             if parsed.path == "/assets/results-map.js":
                 content = RESULTS_MAP_JS.encode("utf-8")

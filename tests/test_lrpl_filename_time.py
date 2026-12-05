@@ -126,3 +126,14 @@ def test_recovery_persists_and_assigns_days_without_editing_files(tmp_path):
     assert updated.captured_at.isoformat() == "2026-07-20T10:00:00"
     assert updated.time_source == "exif"
     index.close()
+
+
+def test_filename_recovery_reports_photo_counts():
+    photos = references() * 70 + [photo("IMG_20260719_125746.jpg", camera="unknown-camera")]
+    updates = []
+    recovered = recover_filename_times(photos, progress=lambda *args: updates.append(args))
+    assert len(recovered) == 1
+    assert ("references", 100, len(photos), 0) in updates
+    assert ("references", 200, len(photos), 0) in updates
+    assert updates[-1] == ("recovery", len(photos), len(photos), 1)
+    assert all(0 <= current <= total == len(photos) for _, current, total, _ in updates)

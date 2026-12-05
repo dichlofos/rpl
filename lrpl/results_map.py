@@ -1,5 +1,33 @@
 RESULTS_MAP_JS = r"""
 (() => {
+  const matchProgress = document.querySelector('[data-match-progress="running"]');
+  if (matchProgress) {
+    // Keep a full-page refresh as a fallback when JavaScript is unavailable.
+    document.querySelector('meta[http-equiv="refresh"]')?.remove();
+    const pollMatch = async () => {
+      try {
+        const response = await fetch("/match-status", { cache: "no-store" });
+        if (!response.ok) throw new Error("Status unavailable");
+        const job = await response.json();
+        if (job.status !== "running") { location.reload(); return; }
+        const bar = matchProgress.querySelector("progress");
+        if (job.total > 0) {
+          bar.max = job.total;
+          bar.value = job.current;
+        } else {
+          bar.removeAttribute("value");
+        }
+        matchProgress.querySelector("[data-match-message]").textContent = job.message;
+        matchProgress.querySelector("[data-match-elapsed]").textContent =
+          `Этап ${job.step} из 5 · прошло ${job.elapsed_seconds} с`;
+      } catch (_) {
+        matchProgress.querySelector("[data-match-elapsed]").textContent =
+          "Не удалось обновить статус. Повторяем…";
+      }
+      window.setTimeout(pollMatch, 1000);
+    };
+    pollMatch();
+  }
   // Mount a stack only when requested; one shared template per stack keeps
   // large batches from duplicating every thumbnail for every member row.
   document.querySelectorAll("details[data-similarity]").forEach(details => {

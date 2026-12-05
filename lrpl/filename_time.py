@@ -23,9 +23,11 @@ def filename_clock(path):
     return pattern, clock
 
 
-def recover_filename_times(photos):
+def recover_filename_times(photos, progress=None):
     references = defaultdict(dict)
-    for photo in photos:
+    for number, photo in enumerate(photos, 1):
+        if progress and (number == 1 or number % 100 == 0 or number == len(photos)):
+            progress("references", number, len(photos), 0)
         parsed = filename_clock(photo.path)
         if (
             not parsed
@@ -51,7 +53,9 @@ def recover_filename_times(photos):
         if support >= 3 and support / len(samples) >= 0.95:
             models[pattern].append((camera, *model))
     recovered = []
-    for photo in photos:
+    for number, photo in enumerate(photos, 1):
+        if progress and (number == 1 or number % 100 == 0 or number == len(photos)):
+            progress("recovery", number, len(photos), len(recovered))
         parsed = filename_clock(photo.path)
         if photo.captured_at is not None or not parsed:
             continue
@@ -77,4 +81,6 @@ def recover_filename_times(photos):
                 time_source="filename",
             )
         )
+    if progress:
+        progress("recovery", len(photos), len(photos), len(recovered))
     return recovered

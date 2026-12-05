@@ -120,3 +120,43 @@ const normalButton = { disabled: false, formAction: "http://127.0.0.1:8123/", ge
 handlers.submit({ target: { action: "http://127.0.0.1:8123/match" }, submitter: normalButton });
 assert.equal(normalButton.disabled, true);
 console.log("LRPL matching: submitter without action override passed.");
+
+const progressBar = { max: 1, value: 0 };
+const progressMessage = {};
+const progressElapsed = {};
+const progressPanel = { querySelector: selector => ({
+  progress: progressBar,
+  "[data-match-message]": progressMessage,
+  "[data-match-elapsed]": progressElapsed,
+})[selector] };
+const polls = [];
+let refreshRemoved = false;
+let reloaded = false;
+let statusCalls = 0;
+vm.runInNewContext(source, {
+  document: {
+    querySelector: selector => selector === '[data-match-progress="running"]' ? progressPanel
+      : selector === 'meta[http-equiv="refresh"]' ? { remove: () => refreshRemoved = true } : null,
+    querySelectorAll: () => [], addEventListener: () => {},
+  },
+  URL, URLSearchParams,
+  location: { pathname: "/", reload: () => reloaded = true },
+  sessionStorage: { getItem: () => null, removeItem: () => {} },
+  window: { setTimeout: (callback, delay) => polls.push({ callback, delay }) },
+  fetch: async url => {
+    assert.equal(url, "/match-status");
+    statusCalls++;
+    return { ok: true, json: async () => statusCalls === 1
+      ? { status: "running", step: 1, current: 200, total: 1000, message: "Проверяем: 200 из 1000", elapsed_seconds: 2 }
+      : { status: "complete" } };
+  },
+});
+await new Promise(setImmediate);
+assert.equal(refreshRemoved, true);
+assert.equal(progressBar.max, 1000);
+assert.equal(progressBar.value, 200);
+assert.equal(progressMessage.textContent, "Проверяем: 200 из 1000");
+assert.equal(polls[0].delay, 1000);
+await polls[0].callback();
+assert.equal(reloaded, true);
+console.log("LRPL live progress: photo counts, one-second polling and completion passed.");
