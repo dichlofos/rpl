@@ -112,7 +112,7 @@ async function openEditor(link) {
     if (sourceChanged) {
       status.textContent = "Фото изменилось. Проверьте расположение подписей перед сохранением.";
       doc = { ...doc, ...source };
-    } else status.textContent = "Локальные аннотации. Исходная фотография не изменяется.";
+    } else status.textContent = "";
     image.src = `/editor-image/${photoId}`; image.alt = link.dataset.filename || "";
     zoom = 1; viewport.scrollLeft = 0; viewport.scrollTop = 0;
     loading = false; resize(); draw();
