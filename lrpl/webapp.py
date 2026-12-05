@@ -954,6 +954,9 @@ code{{font-size:13px}}.summary span{{display:inline-block;margin-right:18px}}
 .hide-toggle[aria-pressed="true"]{{background:#b91c1c;color:white}}
 .photo-toggle:hover{{filter:brightness(.94)}}
 .photo-toggle:focus-visible{{outline:2px solid #2563eb;outline-offset:2px}}
+.photo-identity{{line-height:1.4}}
+.photo-identity code{{white-space:nowrap;margin-right:6px}}
+.photo-identity [data-photo-title]{{white-space:pre-wrap}}
 .photo-details .day-control{{margin-top:auto}}
 .day-control .day-form{{width:max-content}}
 .result-row.selected-photo .result-thumb{{outline:3px solid #1769d2;outline-offset:2px}}
@@ -977,7 +980,7 @@ summary{{cursor:pointer;color:#1455a8;padding:6px 0}}
 <p class="muted">Каталог: <code>{esc(state.photo_root)}</code> · JPEG: {len(state.photos)} · ошибок: {len(state.failures)}</p>
 {error}{content}</main>
 {(ASSETS / "editor.html").read_text().replace('class="annotation-editor"', 'class="annotation-editor" data-csrf="' + esc(state.csrf_token) + '"')}
-<script type="module" src="/assets/editor.js?v=clean-drafts-1"></script>
+<script type="module" src="/assets/editor.js?v=list-caption-1"></script>
 {map_scripts}</body></html>"""
 
 
@@ -1380,7 +1383,8 @@ def results_table(state, result_page=1, show_hidden=False):
             f'data-local-time="{esc(local_time)}"{map_attributes}>'
             f'<td class="photo-cell">{file_cell}{annotation_warning(state, item["id"], item.get("included_in_report", False))}</td>'
             f'<td><div class="photo-details">'
-            f"<code>{esc(item.get('photo_key') or '—')}</code>"
+            f'<div class="photo-identity"><code>{esc(item.get("photo_key") or "—")}</code> '
+            f"<span data-photo-title>{esc(photo_caption(state, item['id']))}</span></div>"
             + ('<small class="muted">Скрыто</small>' if item.get("hidden", False) else "")
             + f"<div>{esc(local_time)}</div>"
             f'<small class="muted">{esc(item["camera"])}</small>'

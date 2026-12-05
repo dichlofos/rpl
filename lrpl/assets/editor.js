@@ -315,7 +315,12 @@ function updateThumbnails(id, document, display) {
   for (const warning of documentRoot.querySelectorAll("[data-annotation-warning]")) {
     if (warning.dataset.annotationWarning === id) warning.hidden = hasCaption(document);
   }
-  for (const row of documentRoot.querySelectorAll("[data-photo-row]")) if (row.dataset.photoId === id) row.dataset.caption = document.caption.text;
+  for (const row of documentRoot.querySelectorAll("[data-photo-row]")) {
+    if (row.dataset.photoId !== id) continue;
+    row.dataset.caption = document.caption.text;
+    const title = row.querySelector("[data-photo-title]");
+    if (title) title.textContent = document.caption.text;
+  }
   documentRoot.dispatchEvent(new CustomEvent("lrpl:caption-saved", { detail: { photoId: id, text: document.caption.text } }));
 }
 const documentRoot = document;
