@@ -852,10 +852,11 @@ def test_day_navigation_counts_report_photos_including_hidden_and_frozen(tmp_pat
         {"logical_day": 1, "included_in_report": True, "hidden": True},
         {"logical_day": 1, "included_in_report": True, "frozen": True},
         {"logical_day": 1, "included_in_report": False},
+        {"logical_day": 1, "included_in_report": False, "hidden": True},
         {"logical_day": 2, "included_in_report": False},
         {"logical_day": None, "included_in_report": True},
     ]
-    rendered = day_navigation(state, [state.results[2], state.results[3]], 1)
-    assert "фото: 1 / 3 · в отчёте: 2" in rendered
-    assert "фото: 1 / 1 · в отчёте: 0" in rendered
-    assert "фото: 0 / 1 · в отчёте: 1" in rendered
+    rendered = day_navigation(state, 1)
+    assert "в отчёте: 2 · не разобрано: 1 · всего: 4" in rendered
+    assert "в отчёте: 0 · не разобрано: 1 · всего: 1" in rendered
+    assert "в отчёте: 1 · не разобрано: 0 · всего: 1" in rendered

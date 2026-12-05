@@ -1270,8 +1270,7 @@ def result_days(state):
     return sorted(days, key=lambda day: (day is None, day or 0))
 
 
-def day_navigation(state, table_results, result_page, show_hidden=False, show_frozen=False):
-    visible_counts = Counter(item["logical_day"] for item in table_results)
+def day_navigation(state, result_page, show_hidden=False, show_frozen=False):
     cells = []
     hidden_query = ("&amp;show_hidden=1" if show_hidden else "") + (
         "&amp;show_frozen=1" if show_frozen else ""
@@ -1285,13 +1284,18 @@ def day_navigation(state, table_results, result_page, show_hidden=False, show_fr
                 if item.get("normalized_at")
             }
         )
+        included = sum(item.get("included_in_report", False) for item in items)
+        unreviewed = sum(
+            not item.get("hidden", False) and not item.get("included_in_report", False)
+            for item in items
+        )
         dates_label = ", ".join(value.strftime("%d.%m") for value in dates)
         label = f"День {day:02d}" if day is not None else "Без дня"
         current = ' aria-current="page"' if number == result_page else ""
         cells.append(
             f'<td><a href="/?page={number}{hidden_query}#days"{current}>{label}</a>'
-            f'<span class="muted"> {esc(dates_label)} · фото: {visible_counts[day]}'
-            f" / {len(items)} · в отчёте: {sum(item.get('included_in_report', False) for item in items)}</span></td>"
+            f'<span class="muted"> {esc(dates_label)} · в отчёте: {included}'
+            f" · не разобрано: {unreviewed} · всего: {len(items)}</span></td>"
         )
     rows = []
     for row in range(min(5, len(cells))):
@@ -1305,7 +1309,7 @@ def day_navigation(state, table_results, result_page, show_hidden=False, show_fr
         )
     return (
         '<nav class="day-navigation" aria-label="Дни путешествия">'
-        "<table><caption>Фотографии по дням: показано / всего · в отчёте</caption><tbody>"
+        "<table><caption>Фотографии по дням: в отчёте · не разобрано · всего</caption><tbody>"
         + "".join(rows)
         + "</tbody></table></nav>"
     )
@@ -1327,7 +1331,7 @@ def results_table(state, result_page=1, show_hidden=False, show_frozen=False):
     result_page = min(max(result_page, 1), len(days))
     selected_day = days[result_page - 1]
     visible_results = [item for item in table_results if item["logical_day"] == selected_day]
-    navigation = day_navigation(state, table_results, result_page, show_hidden, show_frozen)
+    navigation = day_navigation(state, result_page, show_hidden, show_frozen)
     hidden_count = sum(item.get("hidden", False) for item in state.results)
     hidden_ids = {item["id"] for item in state.results if item.get("hidden", False)}
     frozen_ids = {item["id"] for item in state.results if item.get("frozen", False)}
