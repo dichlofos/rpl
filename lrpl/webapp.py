@@ -1146,7 +1146,7 @@ def inclusion_form(state, photo_id, included, result_page=1):
 <input type="hidden" name="photo_id" value="{esc(photo_id)}">
 <input type="hidden" name="return_page" value="{result_page}">
 <input type="hidden" name="included_in_report" value="{0 if included else 1}">
-<button class="photo-toggle report-toggle" type="submit" aria-pressed="{str(included).lower()}">В отчёт</button></form>"""
+<button class="photo-toggle report-toggle" type="submit" aria-pressed="{str(included).lower()}" title="{"Убрать из отчёта" if included else "Добавить в отчёт"}">{"Уже в отчёте" if included else "В отчёт"}</button></form>"""
 
 
 def visibility_form(state, photo_id, hidden, result_page=1, show_hidden=False):
