@@ -479,3 +479,89 @@ def test_all_photos_of_day_share_one_page(tmp_path):
     assert 'name="return_page" value="2"' in rendered
     assert "Страницы:" not in rendered
     index.close()
+
+
+def test_local_days_separate_tracks_starting_on_same_utc_date(tmp_path):
+    class LocalDaysCenter(FakeCenter):
+        def report_timelines(self, report_id):
+            return {
+                "tracks": [
+                    {
+                        "id": "track-18",
+                        "started_at": "2026-07-18T00:47:17Z",
+                        "finished_at": "2026-07-18T04:22:08Z",
+                    },
+                    {
+                        "id": "track-19",
+                        "started_at": "2026-07-18T23:44:24Z",
+                        "finished_at": "2026-07-19T08:27:56Z",
+                    },
+                ]
+            }
+
+        def interpolate_positions(self, report_id, items, *, max_gap_seconds):
+            self.items = items
+            return [
+                {"id": item["id"], "status": "unmatched", "reason": "no_track_match"}
+                for item in items
+            ]
+
+    make_jpeg(tmp_path / "morning.jpg", captured_at="2026:07:18 22:30:00")
+    make_jpeg(tmp_path / "evening.jpg", captured_at="2026:07:19 14:49:59")
+    index = LocalIndex(tmp_path / "state" / "lrpl.sqlite3")
+    photos, _ = index.scan(tmp_path)
+    state = AppState(tmp_path, photos, [], index=index)
+    state.client = LocalDaysCenter()
+    state.reports = [{"id": "report-1", "name": "Trip", "track_count": 2}]
+    state.select_report("report-1")
+    state.match({"0": "+00:00"}, 900, 6 * 3600)
+    assert state.track_days == {"track-18": 1, "track-19": 2}
+    assert {item["logical_day"] for item in state.results} == {2}
+    assert all(item["status"] == "unmatched" for item in state.results)
+    assert [item["captured_at"] for item in state.client.items] == [
+        "2026-07-19T14:49:59+00:00",
+        "2026-07-18T22:30:00+00:00",
+    ]
+    from lrpl.webapp import day_navigation
+
+    navigation = day_navigation(state, state.results, 1)
+    assert "19.07" in navigation and "18.07" not in navigation
+    resumed = AppState(tmp_path, photos, [], index=index)
+    resumed.client = LocalDaysCenter()
+    resumed.reports = state.reports
+    resumed.select_report("report-1")
+    assert resumed.restored_results
+    assert resumed.local_time_offset_seconds == 6 * 3600
+    assert resumed.track_days == state.track_days
+    # Changing the display/day timezone does not change timestamps sent for positioning.
+    reference_id = state.results[0]["id"]
+    state.set_logical_day(reference_id, 9)
+    original_times = list(state.client.items)
+    state.match({"0": "+00:00"}, 900, 0)
+    assert state.client.items == original_times
+    confirmed = next(item for item in state.results if item["id"] == reference_id)
+    assert confirmed["logical_day"] == 9 and confirmed["day_confirmed"]
+    assert state.track_days == {"track-18": 1, "track-19": 1}
+    index.close()
+
+
+@pytest.mark.parametrize("local_offset, expected", [(6 * 3600, {1}), (0, {1, 2}), (-6 * 3600, {1})])
+def test_days_without_tracks_use_local_photo_dates(tmp_path, local_offset, expected):
+    class NoTracksCenter(FakeCenter):
+        def report_timelines(self, report_id):
+            return {"tracks": []}
+
+        def interpolate_positions(self, report_id, items, *, max_gap_seconds):
+            return [{"id": item["id"], "status": "unmatched"} for item in items]
+
+    make_jpeg(tmp_path / "before.jpg", captured_at="2026:07:18 23:30:00")
+    make_jpeg(tmp_path / "after.jpg", captured_at="2026:07:19 01:00:00")
+    index = LocalIndex(tmp_path / "state" / "lrpl.sqlite3")
+    photos, _ = index.scan(tmp_path)
+    state = AppState(tmp_path, photos, [], index=index)
+    state.client = NoTracksCenter()
+    state.reports = [{"id": "report-1", "name": "Trip", "track_count": 0}]
+    state.select_report("report-1")
+    state.match({"0": "+00:00"}, 900, local_offset)
+    assert {item["logical_day"] for item in state.results} == expected
+    index.close()

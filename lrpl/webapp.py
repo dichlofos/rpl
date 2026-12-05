@@ -49,6 +49,13 @@ def compact_offset(seconds):
     return f"{sign}{hours}" if minutes == 0 else f"{sign}{hours}:{minutes:02d}"
 
 
+def local_date(value, offset_seconds):
+    zone = timezone(timedelta(seconds=offset_seconds))
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(zone).date()
+
+
 def format_local_time(value, offset_seconds):
     if value is None:
         return "—"
@@ -124,6 +131,7 @@ class AppState:
         self.offsets = {}
         self.local_time_offset_seconds = 0
         self.suggested_local_time_offset_seconds = 0
+        self.track_starts = {}
         self.track_days = {}
         self.calendar_days = {}
         self.similarity_stacks = []
@@ -149,6 +157,7 @@ class AppState:
             self.offsets = {}
             self.local_time_offset_seconds = 0
             self.suggested_local_time_offset_seconds = 0
+            self.track_starts = {}
             self.track_days = {}
             self.calendar_days = {}
             self.similarity_stacks = []
@@ -159,18 +168,13 @@ class AppState:
             raise ValueError("Выбран неизвестный отчёт.")
         timeline = self.client.report_timelines(report_id)
         intervals = []
-        track_dates = {}
+        track_starts = {}
         for track in timeline["tracks"]:
             start = parse_iso_datetime(track.get("started_at"))
             finish = parse_iso_datetime(track.get("finished_at"))
             if start and finish:
                 intervals.append((start, finish))
-                track_dates[track["id"]] = start.date()
-
-        calendar_dates = sorted(set(track_dates.values()))
-        if len(calendar_dates) > 99:
-            raise ValueError("В выбранных треках найдено больше 99 календарных дней.")
-        calendar_days = {value: index + 1 for index, value in enumerate(calendar_dates)}
+                track_starts[track["id"]] = start
 
         grouped = defaultdict(list)
         for photo in self.photos:
@@ -225,14 +229,25 @@ class AppState:
             self.offsets = {}
             self.local_time_offset_seconds = suggested_local_offset
             self.suggested_local_time_offset_seconds = suggested_local_offset
-            self.calendar_days = calendar_days
-            self.track_days = {
-                track_id: calendar_days[value] for track_id, value in track_dates.items()
-            }
+            self.track_starts = track_starts
+            self.update_day_calendar(suggested_local_offset)
             self.similarity_stacks = []
             self.similarity_job = {"status": "idle", "current": 0, "total": 0, "message": ""}
 
         self.restore_results()
+
+    def update_day_calendar(self, offset_seconds):
+        track_dates = {
+            track_id: local_date(start, offset_seconds)
+            for track_id, start in self.track_starts.items()
+        }
+        dates = sorted(set(track_dates.values()))
+        if len(dates) > 99:
+            raise ValueError("В выбранных треках найдено больше 99 местных календарных дней.")
+        self.calendar_days = {value: index + 1 for index, value in enumerate(dates)}
+        self.track_days = {
+            track_id: self.calendar_days[value] for track_id, value in track_dates.items()
+        }
 
     def restore_results(self):
         if self.index is None:
@@ -278,6 +293,9 @@ class AppState:
         )
         self.batch_id = batch["id"]
         self.offsets = json.loads(batch["calibration_json"])
+        if batch["local_time_offset_seconds"] is not None:
+            self.local_time_offset_seconds = batch["local_time_offset_seconds"]
+        self.update_day_calendar(self.local_time_offset_seconds)
         self.results = results
         self.restored_results = True
         self.similarity_stacks = self.index.similarity_stacks(self.batch_id)
@@ -369,10 +387,22 @@ class AppState:
                     "api_result": result,
                 }
             )
+        local_offset = (
+            self.local_time_offset_seconds
+            if local_time_offset_seconds is None
+            else local_time_offset_seconds
+        )
+        self.update_day_calendar(local_offset)
         if self.calendar_days:
             proposed_days = self.calendar_days
         else:
-            dates = sorted({moment.date() for _photo, moment in photo_by_id.values() if moment})
+            dates = sorted(
+                {
+                    local_date(moment, local_offset)
+                    for _photo, moment in photo_by_id.values()
+                    if moment
+                }
+            )
             if len(dates) > 99:
                 raise ValueError(
                     "После калибровки найдено больше 99 различных дат; исправьте исходные данные."
@@ -393,7 +423,7 @@ class AppState:
             elif track_day is not None:
                 logical_day = track_day
             elif moment:
-                logical_day = proposed_days.get(moment.date())
+                logical_day = proposed_days.get(local_date(moment, local_offset))
             else:
                 logical_day = None
             item["logical_day"] = logical_day
@@ -409,11 +439,7 @@ class AppState:
             self.restored_results = False
             self.results = enriched
             self.offsets = dict(offsets)
-            self.local_time_offset_seconds = (
-                self.suggested_local_time_offset_seconds
-                if local_time_offset_seconds is None
-                else local_time_offset_seconds
-            )
+            self.local_time_offset_seconds = local_offset
         calibration = dict(offsets)
         if self.index is not None:
             batch_id = self.index.save_results(
@@ -422,6 +448,7 @@ class AppState:
                 calibration,
                 self.photos,
                 enriched,
+                local_time_offset_seconds=local_offset,
             )
             self.index.save_day_assignments(
                 batch_id,
@@ -857,7 +884,7 @@ def workspace(state, result_page=1):
 <input type="text" name="max_gap_seconds" value="900" required>
 <label>Местное время путешествия (смещение от UTC)</label>
 <input type="text" name="local_time_offset" value="{format_offset(state.local_time_offset_seconds)}" aria-describedby="local-time-help" required>
-<p class="muted" id="local-time-help">Местное время путешествия задаёт только отображение времени в результатах. Это смещение не меняет время для сопоставления с треками, геопозиции и назначенные дни.</p>
+<p class="muted" id="local-time-help">Местное время путешествия определяет отображение времени и календарные даты логических дней. Изменение смещения применяется при пересчёте; оно не меняет время UTC для сопоставления с треками и геопозиции. Вручную подтверждённые дни сохраняются.</p>
 <button type="submit">{match_label}</button>
 <button type="submit" formaction="/recover-times">Восстановить время по именам</button>
 <p class="muted">Для фото без даты: сверяем формат имени с датированными кадрами той же камеры, восстанавливаем время и пересчитываем привязку и дни. Если камера не сохранилась, нужен однозначный шаблон. Неоднозначные случаи пропускаются. Исходные файлы не изменяются.</p>
@@ -1000,7 +1027,13 @@ def day_navigation(state, table_results, result_page):
     cells = []
     for number, day in enumerate(result_days(state), 1):
         items = [item for item in state.results if item["logical_day"] == day]
-        dates = sorted({item["captured_at"].date() for item in items if item["captured_at"]})
+        dates = sorted(
+            {
+                local_date(item["normalized_at"], state.local_time_offset_seconds)
+                for item in items
+                if item.get("normalized_at")
+            }
+        )
         dates_label = ", ".join(value.strftime("%d.%m") for value in dates)
         label = f"День {day:02d}" if day is not None else "Без дня"
         current = ' aria-current="page"' if number == result_page else ""

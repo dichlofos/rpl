@@ -18,7 +18,7 @@ from .metadata import (
     read_photo_clock,
 )
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 ANALYSIS_VERSION = f"{DIFFERENCE_HASH_VERSION}|{PERCEPTUAL_HASH_VERSION}|{SHARPNESS_VERSION}"
 
 
@@ -183,6 +183,14 @@ class LocalIndex:
                         timezone_explicit INTEGER NOT NULL
                     );
                     PRAGMA user_version = 6;
+                    """
+                )
+                version = 6
+            if version == 6:
+                self.connection.executescript(
+                    """
+                    ALTER TABLE batches ADD COLUMN local_time_offset_seconds INTEGER;
+                    PRAGMA user_version = 7;
                     """
                 )
 
@@ -352,7 +360,9 @@ class LocalIndex:
                     )
         return photos, failures
 
-    def save_results(self, root, report_id, calibration, photos, results):
+    def save_results(
+        self, root, report_id, calibration, photos, results, *, local_time_offset_seconds=None
+    ):
         root = Path(root).resolve()
         result_by_id = {result["id"]: result for result in results if result["id"]}
         with self.lock, self.connection:
@@ -363,13 +373,20 @@ class LocalIndex:
             ).fetchone()
             batch_id = row["id"] if row else str(uuid.uuid4())
             self.connection.execute(
-                """INSERT INTO batches(id, root_id, report_id, calibration_json)
-                VALUES (?, ?, ?, ?)
+                """INSERT INTO batches(id, root_id, report_id, calibration_json, local_time_offset_seconds)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(root_id, report_id) DO UPDATE SET
                     calibration_json=excluded.calibration_json,
+                    local_time_offset_seconds=excluded.local_time_offset_seconds,
                     updated_at=CURRENT_TIMESTAMP
                 """,
-                (batch_id, root_id, report_id, json.dumps(calibration, ensure_ascii=False)),
+                (
+                    batch_id,
+                    root_id,
+                    report_id,
+                    json.dumps(calibration, ensure_ascii=False),
+                    local_time_offset_seconds,
+                ),
             )
             for photo in photos:
                 result = result_by_id.get(photo.id, {})

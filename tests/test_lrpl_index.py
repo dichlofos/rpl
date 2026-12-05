@@ -104,7 +104,7 @@ def test_version_one_index_is_migrated(tmp_path):
     version = index.connection.execute("PRAGMA user_version").fetchone()[0]
     index.close()
 
-    assert version == 6
+    assert version == 7
     assert {"logical_day", "day_confirmed", "filter_status"} <= columns
 
 
