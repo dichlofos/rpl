@@ -23,7 +23,6 @@ from .results_map import RESULTS_MAP_JS
 from .similarity import group_similar_photos, group_temporal_episodes, shooting_intervals
 
 MAX_FORM_SIZE = 1024 * 1024
-RESULTS_PER_PAGE = 500
 SIMILARITY_EPISODE_GAP_SECONDS = 10
 SIMILARITY_DIFFERENCE_HASH_DISTANCE = 24
 SIMILARITY_PERCEPTUAL_HASH_DISTANCE = 10
@@ -723,6 +722,11 @@ th,td{{padding:7px;border-bottom:1px solid #e2e5e9;text-align:left;vertical-alig
 .error{{background:#ffe6e6;color:#8b1111;padding:12px;border-radius:8px}}.muted{{color:#626b76}}
 .matched{{color:#176b34}}.ambiguous{{color:#8a5900}}.unmatched,.invalid{{color:#9b1c1c}}
 code{{font-size:13px}}.summary span{{display:inline-block;margin-right:18px}}
+.day-navigation{{overflow-x:auto;margin:12px 0}}
+.day-navigation table{{width:auto}}
+.day-navigation td{{white-space:nowrap;padding:4px 16px 4px 0}}
+.day-navigation a[aria-current=page]{{font-weight:700;color:#20242a;text-decoration:none}}
+.day-navigation caption{{text-align:left;color:#626b76;font-size:13px}}
 .results-layout{{display:grid;grid-template-columns:minmax(520px,.9fr) minmax(340px,1.1fr);grid-template-areas:"table map";gap:18px;align-items:start}}
 .results-table{{grid-area:table;min-width:0;overflow-x:auto}}
 .results-table table{{table-layout:fixed;min-width:520px}}.result-row{{height:220px}}
@@ -955,6 +959,43 @@ def review_results(state):
     return table_results, stacks_by_photo
 
 
+def result_days(state):
+    days = {item["logical_day"] for item in state.results}
+    return sorted(days, key=lambda day: (day is None, day or 0))
+
+
+def day_navigation(state, table_results, result_page):
+    visible_counts = Counter(item["logical_day"] for item in table_results)
+    cells = []
+    for number, day in enumerate(result_days(state), 1):
+        items = [item for item in state.results if item["logical_day"] == day]
+        dates = sorted({item["captured_at"].date() for item in items if item["captured_at"]})
+        dates_label = ", ".join(value.strftime("%d.%m") for value in dates)
+        label = f"День {day:02d}" if day is not None else "Без дня"
+        current = ' aria-current="page"' if number == result_page else ""
+        cells.append(
+            f'<td><a href="/?page={number}#days"{current}>{label}</a>'
+            f'<span class="muted"> {esc(dates_label)} · фото: {visible_counts[day]}'
+            f" / {len(items)}</span></td>"
+        )
+    rows = []
+    for row in range(min(5, len(cells))):
+        rows.append(
+            "<tr>"
+            + "".join(
+                cells[index] if index < len(cells) else "<td></td>"
+                for index in range(row, ((len(cells) + 4) // 5) * 5, 5)
+            )
+            + "</tr>"
+        )
+    return (
+        '<nav class="day-navigation" aria-label="Дни путешествия">'
+        "<table><caption>Фотографии по дням: показано / всего</caption><tbody>"
+        + "".join(rows)
+        + "</tbody></table></nav>"
+    )
+
+
 def results_table(state, result_page=1):
     if not state.results:
         return ""
@@ -963,24 +1004,15 @@ def results_table(state, result_page=1):
         f'<span class="{esc(status)}">{esc(status)}: {count}</span>'
         for status, count in sorted(counts.items())
     )
-    day_items = defaultdict(list)
-    for item in state.results:
-        if item["logical_day"] is not None:
-            day_items[item["logical_day"]].append(item)
-    day_summaries = []
-    for day, items in sorted(day_items.items()):
-        source_dates = sorted({item["captured_at"].date() for item in items if item["captured_at"]})
-        dates = ", ".join(value.strftime("%d.%m") for value in source_dates) or "без даты"
-        day_summaries.append(f"день {day:02d} ({dates}): {len(items)}")
-    days = " · ".join(day_summaries)
     unassigned = sum(item["logical_day"] is None for item in state.results)
     confirmed = sum(item["day_confirmed"] for item in state.results)
     included = sum(item.get("included_in_report", False) for item in state.results)
     table_results, stacks_by_photo = review_results(state)
-    total_pages = max(1, (len(table_results) + RESULTS_PER_PAGE - 1) // RESULTS_PER_PAGE)
-    result_page = min(max(result_page, 1), total_pages)
-    start = (result_page - 1) * RESULTS_PER_PAGE
-    visible_results = table_results[start : start + RESULTS_PER_PAGE]
+    days = result_days(state)
+    result_page = min(max(result_page, 1), len(days))
+    selected_day = days[result_page - 1]
+    visible_results = [item for item in table_results if item["logical_day"] == selected_day]
+    navigation = day_navigation(state, table_results, result_page)
     collapsed = len(state.results) - len(table_results)
     collapsed_summary = (
         f'<p class="muted">В таблице: {len(table_results)}; свёрнуто альтернатив: {collapsed}. '
@@ -1072,21 +1104,13 @@ def results_table(state, result_page=1):
             f"</div></td></tr>"
             f'<tr class="similarity-row" data-stack-id="{esc(stack["id"]) if stack else ""}"><td colspan="2">{similarity}</td></tr>'
         )
-    navigation = ""
-    if total_pages > 1:
-        links = " ".join(
-            f'<a href="/?page={number}">{number}</a>'
-            if number != result_page
-            else f"<b>{number}</b>"
-            for number in range(1, total_pages + 1)
-        )
-        navigation = f'<p class="muted">Страницы: {links}</p>'
     return f"""<section class="card" id="days"><h2>3. Логические дни и результат</h2>
-<p class="summary">{summary}</p><p>Включено в отчёт: <b>{included}</b> из {len(state.results)}.</p><p>{esc(days) or "Нет предложенных дней"} · без дня: {unassigned} · подтверждено: {confirmed}</p>
+<p class="summary">{summary}</p><p>Включено в отчёт: <b>{included}</b> из {len(state.results)}.</p><p>Без дня: {unassigned} · подтверждено: {confirmed}</p>
+{navigation}
 <form method="post" action="/confirm-days">{csrf(state)}<button type="submit">Подтвердить все предложенные дни</button></form>
 {collapsed_summary}<div class="results-layout"><aside class="map-panel"><div id="results-map"></div>
 <div id="results-map-message">Определяем видимые фотографии…</div></aside>
-<div class="results-table">{navigation}<table><thead><tr><th>Фото</th><th>Сведения и день</th></tr></thead>
+<div class="results-table"><table><thead><tr><th>Фото</th><th>Сведения и день</th></tr></thead>
 <tbody>{"".join(rows)}</tbody></table>{"".join(templates.values())}{navigation}</div></div></section>"""
 
 
@@ -1274,14 +1298,16 @@ def handler_class(state, logger, events_path):
                     visible, by_photo = review_results(state)
                     anchor = next(
                         (
-                            i
-                            for i, item in enumerate(visible)
+                            item
+                            for item in visible
                             if by_photo.get(item["id"], {}).get("id") == stack_id
                         ),
                         None,
                     )
                     if anchor is not None:
-                        location = f"/?page={anchor // RESULTS_PER_PAGE + 1}"
+                        location = (
+                            f"/?page={result_days(state).index(anchor['logical_day']) + 1}#days"
+                        )
                 state.error = ""
             except (AttributeError, CenterError, KeyError, TypeError, ValueError) as exc:
                 state.error = str(exc)

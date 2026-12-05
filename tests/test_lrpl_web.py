@@ -262,8 +262,8 @@ def test_thumbnail_is_small_jpeg(tmp_path):
         assert image.height <= 80
 
 
-def test_inline_similarity_selection_and_keep_all(tmp_path, monkeypatch):
-    from lrpl.webapp import results_table, review_results
+def test_inline_similarity_selection_and_keep_all(tmp_path):
+    from lrpl.webapp import result_days, results_table, review_results
 
     make_jpeg(tmp_path / "first.jpg", quality=95)
     make_jpeg(tmp_path / "second.jpg", quality=55)
@@ -290,9 +290,9 @@ def test_inline_similarity_selection_and_keep_all(tmp_path, monkeypatch):
     assert len(visible) == 2
     assert chosen in {item["id"] for item in visible}
     assert results_table(state).count("data-photo-row ") == 2
-    # Alternatives remain available even when they would be on another page.
-    monkeypatch.setattr("lrpl.webapp.RESULTS_PER_PAGE", 1)
-    chosen_page = next(i for i, item in enumerate(visible, 1) if item["id"] == chosen)
+    # Alternatives remain available on the representative's day.
+    chosen_day = next(item["logical_day"] for item in visible if item["id"] == chosen)
+    chosen_page = result_days(state).index(chosen_day) + 1
     assert results_table(state, chosen_page).count('class="member"') == 2
 
     state._analyze_similarity(rapid_seconds=4.5)
@@ -416,4 +416,66 @@ def test_reopening_report_restores_results_without_interpolation_or_sync(tmp_pat
     resumed.select_report("report-1")
     assert not resumed.results
     assert not resumed.restored_results
+    index.close()
+
+
+def test_day_navigation_columns_and_unassigned(tmp_path):
+    from html.parser import HTMLParser
+
+    from lrpl.webapp import day_navigation
+
+    class Rows(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.rows = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "tr":
+                self.rows.append([])
+
+        def handle_data(self, data):
+            if data.startswith("День ") or data == "Без дня":
+                self.rows[-1].append(data)
+
+    state = AppState(tmp_path, [], [])
+    state.results = [{"logical_day": day, "captured_at": None} for day in range(1, 13)]
+    rendered = day_navigation(state, state.results, 6)
+    parser = Rows()
+    parser.feed(rendered)
+    assert parser.rows == [
+        ["День 01", "День 06", "День 11"],
+        ["День 02", "День 07", "День 12"],
+        ["День 03", "День 08"],
+        ["День 04", "День 09"],
+        ["День 05", "День 10"],
+    ]
+    assert 'href="/?page=6#days" aria-current="page">День 06' in rendered
+    assert "Без дня" not in rendered
+    state.results.append({"logical_day": None, "captured_at": None})
+    assert 'href="/?page=13#days">Без дня' in day_navigation(state, state.results, 1)
+
+
+def test_all_photos_of_day_share_one_page(tmp_path):
+    from lrpl.webapp import results_table
+
+    make_jpeg(tmp_path / "photo.jpg")
+    index = LocalIndex(tmp_path / "state" / "lrpl.sqlite3")
+    photos, _ = index.scan(tmp_path)
+    state = AppState(tmp_path, photos, [], index=index)
+    state.client = FakeCenter()
+    state.reports = [{"id": "report-1", "name": "Trip", "track_count": 1}]
+    state.select_report("report-1")
+    state.match({"0": "-03:00"}, 900)
+    sample = state.results[0]
+    state.results = [dict(sample, id=f"photo-{i}", logical_day=1) for i in range(501)]
+    state.results.append(dict(sample, id="next-day", logical_day=2))
+    rendered = results_table(state, 1)
+    assert rendered.count("data-photo-row ") == 501
+    assert 'data-photo-id="next-day"' not in rendered
+    assert 'name="return_page" value="1"' in rendered
+    rendered = results_table(state, 2)
+    assert rendered.count("data-photo-row ") == 1
+    assert 'data-photo-id="next-day"' in rendered
+    assert 'name="return_page" value="2"' in rendered
+    assert "Страницы:" not in rendered
     index.close()
