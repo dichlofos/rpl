@@ -100,7 +100,7 @@ def test_recovery_persists_and_assigns_days_without_editing_files(tmp_path):
     reference_id = next(p.id for p in photos if p.path != missing_path)
     state.set_logical_day(reference_id, 7)
     state.set_report_inclusion(missing_id, True)
-    assert state.recover_times() == 1
+    assert sum(p.time_source == "filename" for p in state.photos) == 1
     offsets = {str(c.index): "-03:00" for c in state.calibrations}
     state.match(offsets, 900)
     result = next(item for item in state.results if item["path"] == missing_path.name)
@@ -110,7 +110,7 @@ def test_recovery_persists_and_assigns_days_without_editing_files(tmp_path):
     assert confirmed["logical_day"] == 7 and confirmed["day_confirmed"]
     assert result["normalized_at"].isoformat() == "2026-07-18T09:00:05+00:00"
     assert "Время восстановлено по имени файла" in results_table(state)
-    assert 'formaction="/recover-times"' in page(state)
+    assert 'formaction="/recover-times"' not in page(state)
     assert missing_path.read_bytes() == original
     index.close()
     index = LocalIndex(index_path)

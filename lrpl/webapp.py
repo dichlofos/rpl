@@ -137,6 +137,7 @@ class AppState:
         self.similarity_stacks = []
         self.similarity_job = {"status": "idle", "current": 0, "total": 0, "message": ""}
         self.rapid_seconds = 3
+        self.match_job = {"status": "idle", "step": 0, "message": ""}
         self.recovery_notice = ""
         self.error = ""
         self.csrf_token = secrets.token_urlsafe(32)
@@ -149,6 +150,8 @@ class AppState:
             self.center_url = center_url
             self.client = client
             self.reports = reports
+            self.match_job = {"status": "idle", "step": 0, "message": ""}
+            self.recovery_notice = ""
             self.selected_report_id = None
             self.calibrations = []
             self.results = []
@@ -221,6 +224,8 @@ class AppState:
         else:
             suggested_local_offset = 0
         with self.lock:
+            self.match_job = {"status": "idle", "step": 0, "message": ""}
+            self.recovery_notice = ""
             self.selected_report_id = report_id
             self.calibrations = calibrations
             self.results = []
@@ -296,6 +301,19 @@ class AppState:
         if batch["local_time_offset_seconds"] is not None:
             self.local_time_offset_seconds = batch["local_time_offset_seconds"]
         self.update_day_calendar(self.local_time_offset_seconds)
+        dates = sorted(
+            set(self.calendar_days)
+            | {
+                local_date(item["normalized_at"], self.local_time_offset_seconds)
+                for item in results
+                if item["normalized_at"]
+            }
+        )
+        self.calendar_days = {date: i + 1 for i, date in enumerate(dates)}
+        self.track_days = {
+            track_id: self.calendar_days[local_date(start, self.local_time_offset_seconds)]
+            for track_id, start in self.track_starts.items()
+        }
         self.results = results
         self.restored_results = True
         self.similarity_stacks = self.index.similarity_stacks(self.batch_id)
@@ -336,15 +354,69 @@ class AppState:
             )
         return len(recovered)
 
+    def start_match(self, offsets, max_gap_seconds, local_time_offset_seconds):
+        with self.lock:
+            if self.match_job["status"] == "running":
+                return False
+            if self.similarity_job["status"] == "running":
+                raise ValueError("Дождитесь завершения анализа похожих кадров.")
+            self.match_job = {
+                "status": "running",
+                "step": 1,
+                "message": "Восстанавливаем отсутствующее время по именам…",
+            }
+            self.error = ""
+        self._match_thread = threading.Thread(
+            target=self._match_worker,
+            args=(dict(offsets), max_gap_seconds, local_time_offset_seconds),
+            daemon=True,
+        )
+        self._match_thread.start()
+        return True
+
+    def _match_worker(self, offsets, max_gap_seconds, local_time_offset_seconds):
+        try:
+            counts = self.match(offsets, max_gap_seconds, local_time_offset_seconds)
+            if self.events_path:
+                product_event(self.events_path, "photos_matched", **dict(counts))
+        except Exception as exc:
+            logging.getLogger("lrpl").exception("Photo matching failed")
+            with self.lock:
+                self.error = f"Не удалось завершить привязку: {exc}"
+                self.match_job = {
+                    "status": "error",
+                    "step": 0,
+                    "message": "Пересчёт не завершён. Можно повторить.",
+                }
+        else:
+            with self.lock:
+                self.match_job = {
+                    "status": "complete",
+                    "step": 5,
+                    "message": "Готово: привязка и логические дни сохранены.",
+                }
+
+    def match_progress(self, step, message):
+        with self.lock:
+            if self.match_job["status"] == "running":
+                self.match_job = {"status": "running", "step": step, "message": message}
+
     def match(self, offset_values, max_gap_seconds, local_time_offset_seconds=None):
         offsets = {
             calibration.name: parse_offset(offset_values[str(calibration.index)])
             for calibration in self.calibrations
         }
+        self.match_progress(1, "Восстанавливаем отсутствующее время по именам…")
+        recovered = self.recover_times()
+        if self.events_path:
+            product_event(self.events_path, "filename_times_recovered", photos=recovered)
+        self.match_progress(2, "Подготавливаем фотографии…")
         items = []
         photo_by_id = {}
         local_results = []
-        for photo in self.photos:
+        for number, photo in enumerate(self.photos, 1):
+            if number % 100 == 0:
+                self.match_progress(2, f"Подготавливаем фотографии: {number} из {len(self.photos)}")
             moment = (
                 normalized_time(photo.captured_at, offsets[photo.camera])
                 if photo.captured_at
@@ -370,6 +442,7 @@ class AppState:
                 local_results.append(
                     {"id": photo.id, "status": "invalid", "reason": "missing_time"}
                 )
+        self.match_progress(3, "Сопоставляем фотографии с треками в Центре…")
         results = local_results + self.client.interpolate_positions(
             self.selected_report_id, items, max_gap_seconds=max_gap_seconds
         )
@@ -387,27 +460,31 @@ class AppState:
                     "api_result": result,
                 }
             )
+        self.match_progress(4, "Назначаем логические дни по местному времени…")
         local_offset = (
             self.local_time_offset_seconds
             if local_time_offset_seconds is None
             else local_time_offset_seconds
         )
         self.update_day_calendar(local_offset)
-        if self.calendar_days:
-            proposed_days = self.calendar_days
-        else:
-            dates = sorted(
-                {
-                    local_date(moment, local_offset)
-                    for _photo, moment in photo_by_id.values()
-                    if moment
-                }
+        dates = sorted(
+            set(self.calendar_days)
+            | {
+                local_date(moment, local_offset)
+                for _photo, moment in photo_by_id.values()
+                if moment
+            }
+        )
+        if len(dates) > 99:
+            raise ValueError(
+                "Найдено больше 99 местных календарных дней; проверьте даты фотографий."
             )
-            if len(dates) > 99:
-                raise ValueError(
-                    "После калибровки найдено больше 99 различных дат; исправьте исходные данные."
-                )
-            proposed_days = {value: index + 1 for index, value in enumerate(dates)}
+        proposed_days = {value: index + 1 for index, value in enumerate(dates)}
+        self.calendar_days = proposed_days
+        self.track_days = {
+            track_id: proposed_days[local_date(start, local_offset)]
+            for track_id, start in self.track_starts.items()
+        }
         stored_days = (
             self.index.day_assignments(self.photo_root, self.selected_report_id)
             if self.index is not None
@@ -440,6 +517,7 @@ class AppState:
             self.results = enriched
             self.offsets = dict(offsets)
             self.local_time_offset_seconds = local_offset
+        self.match_progress(5, "Сохраняем результаты в локальном индексе и Центре…")
         calibration = dict(offsets)
         if self.index is not None:
             batch_id = self.index.save_results(
@@ -748,7 +826,7 @@ def page(state, result_page=1):
     content = connect_form(state) if state.client is None else workspace(state, result_page)
     refresh = (
         '<meta http-equiv="refresh" content="3">'
-        if state.similarity_job["status"] == "running"
+        if state.similarity_job["status"] == "running" or state.match_job["status"] == "running"
         else ""
     )
     map_head = (
@@ -758,7 +836,7 @@ def page(state, result_page=1):
     )
     map_scripts = (
         '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>'
-        '<script src="/assets/results-map.js?v=filename-time-1"></script>'
+        '<script src="/assets/results-map.js?v=unified-match-1"></script>'
         if state.client is not None
         else ""
     )
@@ -853,10 +931,12 @@ def workspace(state, result_page=1):
         if selected_report
         else ""
     )
+    matching = state.match_job["status"] == "running"
+    disabled = "disabled" if matching else ""
     report_form = f"""<section class="card"><h2>1. Путешествие</h2>
 <form method="post" action="/select-report">{csrf(state)}
 <select name="report_id" required><option value="">Выберите отчёт</option>{report_options}</select>
-<button type="submit">Открыть путешествие</button></form>
+<button type="submit" {disabled}>Открыть путешествие</button></form>
 <p class="muted">Загружает треки выбранного путешествия и открывает сохранённые результаты. Если привязки ещё нет, следующий шаг — калибровка времени.</p>
 {report_status}</section>"""
     if not state.calibrations:
@@ -875,8 +955,18 @@ def workspace(state, result_page=1):
         else ""
     )
     match_label = "Пересчитать привязку" if state.results else "Привязать фотографии"
+    job = dict(state.match_job)
+    progress = ""
+    if job["status"] != "idle":
+        bar = (
+            f'<progress max="5" value="{job["step"] - 1}" aria-label="Этапы привязки"></progress>'
+            f" Этап {job['step']} из 5. "
+            if matching
+            else ""
+        )
+        progress = f'<div role="status" aria-live="polite">{bar}{esc(job["message"])}</div>'
     calibration = f"""<section class="card" id="calibration"><h2>2. Калибровка времени</h2>
-{saved_notice}<p role="status">{esc(state.recovery_notice)}</p><form method="post" action="/match">{csrf(state)}
+{saved_notice}{progress}<p role="status">{esc(state.recovery_notice)}</p><form method="post" action="/match">{csrf(state)}
 <table><thead><tr><th>Камера</th><th>Фото</th><th>Со временем</th><th>С timezone</th><th>Поправка</th></tr></thead>
 <tbody>{rows}</tbody></table>
 <p class="muted">Поправка часов камеры изменяет время съёмки, по которому фотографии сопоставляются с треками, и влияет на геопривязку.</p>
@@ -885,10 +975,8 @@ def workspace(state, result_page=1):
 <label>Местное время путешествия (смещение от UTC)</label>
 <input type="text" name="local_time_offset" value="{format_offset(state.local_time_offset_seconds)}" aria-describedby="local-time-help" required>
 <p class="muted" id="local-time-help">Местное время путешествия определяет отображение времени и календарные даты логических дней. Изменение смещения применяется при пересчёте; оно не меняет время UTC для сопоставления с треками и геопозиции. Вручную подтверждённые дни сохраняются.</p>
-<button type="submit">{match_label}</button>
-<button type="submit" formaction="/recover-times">Восстановить время по именам</button>
-<p class="muted">Для фото без даты: сверяем формат имени с датированными кадрами той же камеры, восстанавливаем время и пересчитываем привязку и дни. Если камера не сохранилась, нужен однозначный шаблон. Неоднозначные случаи пропускаются. Исходные файлы не изменяются.</p>
-<p class="muted">Кнопка применяет поправки часов камер, рассчитывает геопозиции по трекам и предлагает дни похода. Результаты сохраняются в Центре; вручную подтверждённые дни сохраняются при пересчёте.</p>
+<button type="submit" {disabled}>{match_label}</button>
+<p class="muted">Восстанавливает отсутствующее время по именам, если шаблон подтверждён EXIF других кадров той же камеры; затем применяет поправки часов, рассчитывает геопозиции и предлагает дни по местному времени, включая даты без треков. Неоднозначные имена пропускаются, исходные файлы не изменяются. Результаты сохраняются в Центре; ручные дни и отбор сохраняются.</p>
 </form></section>"""
     navigation = ""
     if state.results:
@@ -901,8 +989,8 @@ def workspace(state, result_page=1):
         + calibration
         + "</div>"
         + navigation
-        + results_table(state, result_page)
-        + similarity_panel(state)
+        + ("" if matching else results_table(state, result_page))
+        + ("" if matching else similarity_panel(state))
     )
 
 
@@ -1290,6 +1378,12 @@ def handler_class(state, logger, events_path):
                 return
             path = urlparse(self.path).path
             location = "/"
+            if state.match_job["status"] == "running":
+                self.send_response(303)
+                self.send_header("Location", "/#calibration")
+                self.secure_headers()
+                self.end_headers()
+                return
             if path in {"/choose-similar", "/keep-similar"}:
                 try:
                     return_page = max(1, int(form.get("return_page", ["1"])[0]))
@@ -1306,7 +1400,7 @@ def handler_class(state, logger, events_path):
                     product_event(
                         events_path, "report_selected", report_id=state.selected_report_id
                     )
-                elif path in {"/match", "/recover-times"}:
+                elif path == "/match":
                     offsets = {
                         str(item.index): form.get(f"offset_{item.index}", [""])[0]
                         for item in state.calibrations
@@ -1317,11 +1411,8 @@ def handler_class(state, logger, events_path):
                     local_time_offset = parse_offset(form.get("local_time_offset", [""])[0])
                     for value in offsets.values():
                         parse_offset(value)
-                    if path == "/recover-times":
-                        recovered = state.recover_times()
-                        product_event(events_path, "filename_times_recovered", photos=recovered)
-                    counts = state.match(offsets, max_gap, local_time_offset)
-                    product_event(events_path, "photos_matched", **dict(counts))
+                    state.start_match(offsets, max_gap, local_time_offset)
+                    location = "/#calibration"
                 elif path == "/set-inclusion":
                     photo_id = form.get("photo_id", [""])[0]
                     included = form.get("included_in_report", [""])[0] == "1"
@@ -1383,7 +1474,8 @@ def handler_class(state, logger, events_path):
                         location = (
                             f"/?page={result_days(state).index(anchor['logical_day']) + 1}#days"
                         )
-                state.error = ""
+                if path != "/match":
+                    state.error = ""
             except (AttributeError, CenterError, KeyError, TypeError, ValueError) as exc:
                 state.error = str(exc)
                 logger.warning("Request %s failed: %s", path, exc)

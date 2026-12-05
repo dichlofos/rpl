@@ -197,7 +197,7 @@ def test_state_suggests_offset_and_sends_normalized_utc(tmp_path):
     assert "18.07 12:05:00 +3" in rendered
     assert "12:05:00.000" not in rendered
     assert 'id="results-map"' in rendered
-    assert 'src="/assets/results-map.js?v=filename-time-1"' in rendered
+    assert 'src="/assets/results-map.js?v=unified-match-1"' in rendered
     assert 'data-latitude="50.00000000"' in rendered
     assert (
         'href="https://nakarte.me/#m=17/50.000000/80.000000&amp;l=O'
@@ -564,4 +564,89 @@ def test_days_without_tracks_use_local_photo_dates(tmp_path, local_offset, expec
     state.select_report("report-1")
     state.match({"0": "+00:00"}, 900, local_offset)
     assert {item["logical_day"] for item in state.results} == expected
+    index.close()
+
+
+def test_photo_after_last_track_extends_calendar(tmp_path):
+    class FullTripCenter(FakeCenter):
+        def report_timelines(self, report_id):
+            return {
+                "tracks": [
+                    {
+                        "id": f"track-{day}",
+                        "started_at": f"2026-07-{day:02d}T06:00:00Z",
+                        "finished_at": f"2026-07-{day:02d}T12:00:00Z",
+                    }
+                    for day in range(11, 31)
+                ]
+            }
+
+        def interpolate_positions(self, report_id, items, *, max_gap_seconds):
+            return [
+                {"id": item["id"], "status": "unmatched", "reason": "after_track"} for item in items
+            ]
+
+    make_jpeg(tmp_path / "after.jpg", captured_at="2026:07:31 06:34:55")
+    index = LocalIndex(tmp_path / "state" / "lrpl.sqlite3")
+    photos, _ = index.scan(tmp_path)
+    state = AppState(tmp_path, photos, [], index=index)
+    state.client = FullTripCenter()
+    state.reports = [{"id": "report-1", "name": "Trip", "track_count": 20}]
+    state.select_report("report-1")
+    state.match({"0": "+00:00"}, 900, 6 * 3600)
+    assert state.results[0]["logical_day"] == 21
+    assert state.results[0]["status"] == "unmatched"
+    assert state.track_days["track-30"] == 20
+    index.close()
+
+
+def test_background_match_progress_duplicate_guard_and_failure(tmp_path):
+    import threading
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingCenter(FakeCenter):
+        fail = False
+
+        def interpolate_positions(self, report_id, items, *, max_gap_seconds):
+            entered.set()
+            assert release.wait(5)
+            if self.fail:
+                raise ValueError("Центр недоступен")
+            return super().interpolate_positions(report_id, items, max_gap_seconds=max_gap_seconds)
+
+    make_jpeg(tmp_path / "photo.jpg")
+    index = LocalIndex(tmp_path / "state" / "lrpl.sqlite3")
+    photos, _ = index.scan(tmp_path)
+    state = AppState(tmp_path, photos, [], index=index)
+    state.client = BlockingCenter()
+    state.reports = [{"id": "report-1", "name": "Trip", "track_count": 1}]
+    state.select_report("report-1")
+    assert state.start_match({"0": "-03:00"}, 900, 3 * 3600)
+    try:
+        assert entered.wait(5)
+        assert not state.start_match({"0": "-03:00"}, 900, 3 * 3600)
+        rendered = page(state)
+        assert 'progress max="5" value="2"' in rendered
+        assert "Этап 3 из 5" in rendered
+        assert 'http-equiv="refresh"' in rendered
+        assert "disabled>Привязать фотографии" in rendered
+        assert "Сопоставляем фотографии с треками" in rendered
+    finally:
+        release.set()
+        state._match_thread.join(5)
+    assert state.match_job["status"] == "complete"
+    assert 'http-equiv="refresh"' not in page(state)
+    state.client.fail = True
+    assert state.start_match({"0": "-03:00"}, 900, 3 * 3600)
+    state._match_thread.join(5)
+    assert state.match_job["status"] == "error"
+    assert "Центр недоступен" in state.error
+    assert "disabled>Пересчитать привязку" not in page(state)
+    # Retry succeeds after the remote failure is resolved.
+    state.client.fail = False
+    assert state.start_match({"0": "-03:00"}, 900, 3 * 3600)
+    state._match_thread.join(5)
+    assert state.match_job["status"] == "complete"
     index.close()

@@ -32,10 +32,9 @@ RESULTS_MAP_JS = r"""
   document.addEventListener("submit", event => {
     const form = event.target;
     const action = new URL(event.submitter?.getAttribute("formaction") || form.action, form.action).pathname;
-    if (["/match", "/recover-times", "/select-report"].includes(action)) {
+    if (["/match", "/select-report"].includes(action)) {
       const button = event.submitter || form.querySelector('button[type="submit"]');
       if (button.disabled) { event.preventDefault(); return; }
-      if (action === "/recover-times") form.action = button.formAction;
       button.disabled = true;
       button.textContent = action !== "/select-report" ? "Пересчитываем привязку…" : "Открываем путешествие…";
       return;

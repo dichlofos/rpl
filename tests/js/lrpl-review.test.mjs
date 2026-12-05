@@ -116,17 +116,7 @@ assert.equal(openButton.disabled, true);
 assert.equal(openButton.textContent, "Открываем путешествие…");
 console.log("LRPL report opening: visible loading state passed.");
 
-const recoveryButton = {
-  disabled: false,
-  formAction: "http://127.0.0.1:8123/recover-times",
-  getAttribute: name => name === "formaction" ? "/recover-times" : null,
-};
-const recoveryForm = { action: "http://127.0.0.1:8123/match" };
-handlers.submit({ target: recoveryForm, submitter: recoveryButton });
-assert.equal(recoveryForm.action, "http://127.0.0.1:8123/recover-times");
-assert.equal(recoveryButton.disabled, true);
-assert.equal(recoveryButton.textContent, "Пересчитываем привязку…");
 const normalButton = { disabled: false, formAction: "http://127.0.0.1:8123/", getAttribute: () => null };
 handlers.submit({ target: { action: "http://127.0.0.1:8123/match" }, submitter: normalButton });
 assert.equal(normalButton.disabled, true);
-console.log("LRPL filename time recovery: submit action and progress passed.");
+console.log("LRPL matching: submitter without action override passed.");
