@@ -650,3 +650,21 @@ def test_background_match_progress_duplicate_guard_and_failure(tmp_path):
     state._match_thread.join(5)
     assert state.match_job["status"] == "complete"
     index.close()
+
+
+def test_progress_polling_is_allowed_by_page_security_policy():
+    import logging
+
+    from lrpl.webapp import handler_class
+
+    handler = object.__new__(handler_class(None, logging.getLogger("test"), None))
+    headers = {}
+    handler.send_header = headers.__setitem__
+    handler.secure_headers()
+    directives = dict(
+        directive.strip().split(" ", 1)
+        for directive in headers["Content-Security-Policy"].split(";")
+    )
+    assert directives["connect-src"] == "'self'"
+    assert directives["default-src"] == "'none'"
+    assert headers["Cache-Control"] == "no-store"

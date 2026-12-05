@@ -1305,7 +1305,7 @@ def handler_class(state, logger, events_path):
         def secure_headers(self, cache_control="no-store"):
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'none'; img-src 'self' data: https://tile.openstreetmap.org "
+                "default-src 'none'; connect-src 'self'; img-src 'self' data: https://tile.openstreetmap.org "
                 "https://unpkg.com; style-src 'unsafe-inline' https://unpkg.com; "
                 "script-src 'self' https://unpkg.com; form-action 'self'; base-uri 'none'",
             )
