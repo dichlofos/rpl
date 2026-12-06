@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 const source = readFileSync(new URL("../../lrpl/results_map.py", import.meta.url), "utf8").split('r"""')[1].split('"""')[0];
-let observation, controls, fits = 0;
-const map = { setView() { return this; }, fitBounds() { fits++; }, invalidateSize() {}, on() {} };
+let observation, controls, fits = 0, centers = 0;
+const map = { setView() { centers++; return this; }, fitBounds() { fits++; }, invalidateSize() {}, on() {} };
 const layers = [], labels = [], handlers = {};
 let photoMarker;
 const row = { dataset: { photoId: "photo-1", latitude: "55", longitude: "37", caption: "Название фотографии", photoKey: "12345678", filename: "photo.jpg" },
@@ -67,7 +67,10 @@ assert.equal(layers[1].features.length, 1);
 console.log("LRPL map: independent track/waypoint layers, safe permanent names and overview passed.");
 row.dataset.frozenMap = "";
 const labelCount = labels.length;
+const previousCenters = centers, previousFits = fits;
 observation([{ target: row, isIntersecting: false }]);
+assert.equal(centers, previousCenters);
+assert.equal(fits, previousFits);
 assert.ok(labels.length > labelCount); // Frozen markers survive even with no visible table row.
 assert.equal(labels.at(-1).label.textContent, "12345678");
 console.log("LRPL frozen photos: marker remains on the map outside visible rows passed.");

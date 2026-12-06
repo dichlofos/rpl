@@ -155,7 +155,7 @@ RESULTS_MAP_JS = r"""
     if (trackLayer.getBounds().isValid()) contextBounds.extend(trackLayer.getBounds());
     if (waypointLayer.getBounds().isValid()) contextBounds.extend(waypointLayer.getBounds());
     overview.disabled = !contextBounds.isValid();
-    if (contextBounds.isValid() && markers.size === 0) map.fitBounds(contextBounds, { padding: [28, 28], maxZoom: 16 });
+    if (contextBounds.isValid() && ![...visible].some(row => markers.has(row))) map.fitBounds(contextBounds, { padding: [28, 28], maxZoom: 16 });
   }).catch(() => {
     overview.textContent = "Не удалось загрузить треки и точки";
   });
@@ -236,7 +236,7 @@ RESULTS_MAP_JS = r"""
     layer.clearLayers();
     markers.clear();
     const bounds = L.latLngBounds([]);
-    let count = 0;
+    let visibleCount = 0;
     for (const row of rows) {
       if (!visible.has(row) && !("frozenMap" in row.dataset)) continue;
       const latitude = Number(row.dataset.latitude);
@@ -258,16 +258,18 @@ RESULTS_MAP_JS = r"""
       });
       markers.set(row, marker);
       positionPhotoLabel(marker);
-      bounds.extend(point);
-      count += 1;
+      if (visible.has(row)) {
+        bounds.extend(point);
+        visibleCount += 1;
+      }
     }
     if (selected) select(selected);
-    message.hidden = count > 0;
+    message.hidden = markers.size > 0;
     message.textContent = "У видимых строк нет вычисленных координат.";
     if (overviewScrollY === null || Math.abs(window.scrollY - overviewScrollY) > 2) {
       overviewScrollY = null;
-      if (count === 1) map.setView(bounds.getCenter(), 17, { animate: false });
-      else if (count > 1) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 17, animate: false });
+      if (visibleCount === 1) map.setView(bounds.getCenter(), 17, { animate: false });
+      else if (visibleCount > 1) map.fitBounds(bounds, { padding: [28, 28], maxZoom: 17, animate: false });
     }
   };
 
@@ -283,7 +285,7 @@ RESULTS_MAP_JS = r"""
     }
     scheduleUpdate();
   }, { threshold: 0.05 });
-  rows.forEach(row => { if (!("frozenMap" in row.dataset)) observer.observe(row); });
+  rows.forEach(row => { if (!row.hidden) observer.observe(row); });
   scheduleUpdate();
   window.addEventListener("resize", () => map.invalidateSize());
   setTimeout(() => map.invalidateSize(), 0);
