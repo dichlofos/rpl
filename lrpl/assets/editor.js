@@ -5,6 +5,20 @@ const dialog = document.querySelector("#photo-preview-dialog");
 const q = selector => dialog.querySelector(selector);
 const viewport = q(".editor-viewport"), stage = q(".editor-stage"), svg = q("svg"), image = q("img");
 const textInput = q("[data-editor-text]"), status = q("[data-editor-status]");
+const autosave = q("[data-editor-autosave]");
+const autosaveKey = "lrpl-editor-autosave";
+try { autosave.checked = localStorage.getItem(autosaveKey) === "1"; }
+catch (_) { /* Keep the preference for this page if storage is unavailable. */ }
+function updateSaveControls() {
+  q("[data-editor-save]").hidden = autosave.checked;
+  q("[data-editor-cancel]").hidden = autosave.checked;
+}
+autosave.addEventListener("change", () => {
+  updateSaveControls();
+  try { localStorage.setItem(autosaveKey, autosave.checked ? "1" : "0"); }
+  catch (_) { /* Storage is optional. */ }
+});
+updateSaveControls();
 const csrf = dialog.dataset.csrf;
 const latestDocs = new Map();
 let doc, source, revision, photoId, opener, captionContext, saved = "", selected = null, nodeIndex = null;
@@ -84,9 +98,14 @@ function point(event) {
   return [Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
     Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height))];
 }
-function closeEditor() {
+async function closeEditor() {
   if (busy) return;
-  if (dirty() && !window.confirm("Отбросить несохранённые изменения?")) return;
+  if (autosave.checked) {
+    endGesture();
+    if (dirty() && !(await saveEditor())) return;
+  } else if (dirty() && !window.confirm("Отбросить несохранённые изменения?")) {
+    return;
+  }
   dialog.close();
 }
 async function openEditor(link) {
@@ -134,6 +153,18 @@ dialog.addEventListener("close", () => {
   generation++; doc = null; gesture = null; space = false;
   document.body.classList.remove("preview-open"); image.removeAttribute("src");
   opener?.focus({ preventScroll: true });
+});
+function hitBackdrop(event) {
+  const bounds = dialog.getBoundingClientRect();
+  return event.target === dialog && (event.clientX < bounds.left || event.clientX >= bounds.right ||
+    event.clientY < bounds.top || event.clientY >= bounds.bottom);
+}
+let backdropPressed = false;
+dialog.addEventListener("pointerdown", event => { backdropPressed = hitBackdrop(event); });
+dialog.addEventListener("pointercancel", () => { backdropPressed = false; });
+dialog.addEventListener("click", event => {
+  if (autosave.checked && backdropPressed && hitBackdrop(event)) closeEditor();
+  backdropPressed = false;
 });
 q("[data-editor-close]").addEventListener("click", closeEditor);
 q("[data-editor-cancel]").addEventListener("click", closeEditor);
@@ -324,8 +355,8 @@ function updateThumbnails(id, document, display) {
   documentRoot.dispatchEvent(new CustomEvent("lrpl:caption-saved", { detail: { photoId: id, text: document.caption.text } }));
 }
 const documentRoot = document;
-q("[data-editor-save]").addEventListener("click", async () => {
-  if (!doc || busy || loading) return;
+async function saveEditor() {
+  if (!doc || busy || loading) return false;
   endGesture(); pruneEmptyLabels(doc); if (!selectedElement()) selected = null; busy = true; draw(false); status.textContent = "Сохраняем локально…";
   try {
     const response = await fetch(`/annotations/${photoId}`, { method: "POST",
@@ -335,9 +366,13 @@ q("[data-editor-save]").addEventListener("click", async () => {
     if (!response.ok) throw new Error(data.error || "Не удалось сохранить");
     doc = data.document; captionContext = data.display; revision = data.revision; sourceChanged = false; saved = annotationSignature(doc);
     updateThumbnails(photoId, doc, captionContext); status.textContent = "Сохранено локально";
-  } catch (error) { status.textContent = `${error.message} Правки остаются в окне редактора.`; }
-  finally { busy = false; draw(false); }
-});
+    return true;
+  } catch (error) {
+    status.textContent = `${error.message} Правки остаются в окне редактора.`;
+    return false;
+  } finally { busy = false; draw(false); }
+}
+q("[data-editor-save]").addEventListener("click", saveEditor);
 function paintArt(art) {
   const image = art.querySelector("img");
   if (!image.complete || !image.naturalWidth) {
