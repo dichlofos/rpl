@@ -15,7 +15,8 @@
 .editor-toolbar button[aria-pressed=true],.editor-zoom button[aria-pressed=true]{background:#1769d2;color:white;border-color:#1769d2}
 .editor-properties label{display:flex;align-items:center;gap:5px;margin:0;font-size:13px}
 .editor-properties input,.editor-properties select,.editor-properties textarea{padding:4px;font:inherit;width:auto;max-width:none}
-.editor-properties textarea{width:250px;max-width:70vw;resize:vertical}
+.editor-properties .editor-label-text{flex:1 1 32rem;min-width:0}
+.editor-label-text textarea{flex:1;min-width:0;resize:vertical}
 .editor-zoom{font-size:13px}
 .editor-zoom [data-editor-help]{color:#626b76;flex:1}
 .editor-viewport{flex:1;min-height:120px;overflow:auto;background:#20242a;position:relative;touch-action:none}
@@ -27,7 +28,7 @@
 .editor-stage svg [data-node]{cursor:grab}
 .editor-footer [data-editor-status]{flex:1;min-width:120px;font-size:13px}
 .editor-footer [data-editor-save]{background:#1769d2;color:white;border:1px solid #1769d2;border-radius:4px}
-@media(max-width:700px){.annotation-editor{width:100vw;height:100dvh;padding:8px;border-radius:0}.editor-toolbar{gap:4px}.editor-toolbar button{font-size:12px;padding:5px}.editor-properties textarea{width:180px}.editor-properties{gap:5px}.editor-zoom [data-editor-help]{display:none}}
+@media(max-width:700px){.annotation-editor{width:100vw;height:100dvh;padding:8px;border-radius:0}.editor-toolbar{gap:4px}.editor-toolbar button{font-size:12px;padding:5px}.editor-properties{gap:5px}.editor-zoom [data-editor-help]{display:none}}
 
 .annotation-warning[hidden]{display:none}
 
