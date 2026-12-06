@@ -218,7 +218,10 @@ svg.addEventListener("pointerdown", event => {
       const element = { id: crypto.randomUUID(), type: "label", position: start, text: "", anchor: "start",
         style: q("[data-editor-style]").value === "light" ? "light-label" : "dark-label", size: Number(q("[data-editor-size]").value) || .04 };
       doc.elements.push(element); selected = element.id; nodeIndex = null; chooseTool("select");
-      draw(); textInput.focus(); return;
+      event.preventDefault(); // Keep the pointer's default focus action from taking focus back.
+      draw();
+      textInput.focus();
+      return;
     } else if (["straight", "polyline", "smooth"].includes(tool)) {
       if (doc.elements.length >= 200) { status.textContent = "Допускается не более 200 элементов."; return; }
       const before = clone(doc);
