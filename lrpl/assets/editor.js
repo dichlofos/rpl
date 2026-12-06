@@ -358,6 +358,20 @@ function updateThumbnails(id, document, display) {
   documentRoot.dispatchEvent(new CustomEvent("lrpl:caption-saved", { detail: { photoId: id, text: document.caption.text } }));
 }
 const documentRoot = document;
+documentRoot.addEventListener("submit", event => {
+  const form = event.target;
+  if (!form.matches('form[action="/set-hidden"]') || form.elements.hidden.value !== "1") return;
+
+  const photoId = form.elements.photo_id.value;
+  const art = form.closest(".member, [data-photo-row]")?.querySelector("[data-annotation-doc]");
+  const annotations = latestDocs.get(photoId) || (art && JSON.parse(art.dataset.annotationDoc));
+  if (annotations && (hasCaption(annotations) || annotations.elements.length > 0) &&
+      !window.confirm("На фото есть аннотации. Скрыть фото?")) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+}, { capture: true });
+
 async function saveEditor() {
   if (!doc || busy || loading) return false;
   endGesture(); pruneEmptyLabels(doc); if (!selectedElement()) selected = null; busy = true; draw(false); status.textContent = "Сохраняем локально…";
