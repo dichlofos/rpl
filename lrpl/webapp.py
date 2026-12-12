@@ -144,6 +144,7 @@ class AppState:
         self.track_starts = {}
         self.track_days = {}
         self.calendar_days = {}
+        self.similarity_enabled = False
         self.similarity_stacks = []
         self.similarity_job = {"status": "idle", "current": 0, "total": 0, "message": ""}
         self.rapid_seconds = 3
@@ -331,16 +332,33 @@ class AppState:
         }
         self.results = results
         self.restored_results = True
+        self.restore_similarity()
+
+    def restore_similarity(self):
+        if not self.similarity_enabled or self.batch_id is None:
+            return
         self.similarity_stacks = self.index.similarity_stacks(self.batch_id)
-        settings = self.index.similarity_settings(self.batch_id)
+        settings = self.index.similarity_settings(self.batch_id) or {}
         if self.similarity_stacks or settings:
             self.rapid_seconds = settings.get("rapid_seconds", 3)
             self.similarity_job = {
                 "status": "complete",
-                "current": len(photos),
-                "total": len(photos),
+                "current": len(self.photos),
+                "total": len(self.photos),
                 "message": "Ранее сохранённый анализ загружен.",
             }
+
+    def set_similarity_enabled(self, enabled):
+        if self.similarity_job["status"] == "running":
+            raise ValueError("Дождитесь завершения анализа похожих кадров.")
+        if enabled == self.similarity_enabled:
+            return
+        self.similarity_enabled = enabled
+        if enabled:
+            self.restore_similarity()
+        else:
+            self.similarity_stacks = []
+            self.similarity_job = {"status": "idle", "current": 0, "total": 0, "message": ""}
 
     def recover_times(self):
         def progress(phase, current, total, recovered):
@@ -579,17 +597,7 @@ class AppState:
                 item["included_in_report"] = inclusions.get(item["id"], False)
                 item["hidden"] = item["id"] in hidden
                 item["frozen"] = item["id"] in frozen
-            self.similarity_stacks = self.index.similarity_stacks(batch_id)
-            settings = self.index.similarity_settings(batch_id)
-            if settings:
-                self.rapid_seconds = settings.get("rapid_seconds", 3)
-            if self.similarity_stacks or settings:
-                self.similarity_job = {
-                    "status": "complete",
-                    "current": len(self.photos),
-                    "total": len(self.photos),
-                    "message": "Ранее сохранённый анализ загружен.",
-                }
+            self.restore_similarity()
             self._sync_results(enriched)
         return Counter(item["status"] for item in enriched)
 
@@ -1082,7 +1090,7 @@ def workspace(state, result_page=1, show_hidden=False, show_frozen=False):
 <p class="muted">Восстанавливает отсутствующее время по именам, если шаблон подтверждён EXIF других кадров той же камеры; затем применяет поправки часов, рассчитывает геопозиции и предлагает дни по местному времени, включая даты без треков. Неоднозначные имена пропускаются, исходные файлы не изменяются. Результаты сохраняются в Центре; ручные дни и отбор сохраняются.</p>
 </form></section>"""
     navigation = ""
-    if state.results:
+    if state.results and state.similarity_enabled:
         navigation = (
             '<p><a href="#days">Логические дни</a> · <a href="#similarity">Похожие кадры</a></p>'
         )
@@ -1093,7 +1101,7 @@ def workspace(state, result_page=1, show_hidden=False, show_frozen=False):
         + "</div>"
         + navigation
         + ("" if matching else results_table(state, result_page, show_hidden, show_frozen))
-        + ("" if matching else similarity_panel(state))
+        + ("" if matching or not state.similarity_enabled else similarity_panel(state))
     )
 
 
@@ -1248,6 +1256,12 @@ def similarity_cards(state, stacks, show_hidden=False, result_page=1, show_froze
 
 
 def review_results(state, show_hidden=False, show_frozen=False):
+    if not state.similarity_enabled:
+        return [
+            item
+            for item in state.results
+            if (show_hidden or not item.get("hidden")) and (show_frozen or not item.get("frozen"))
+        ], {}
     stacks_by_photo = {
         member["id"]: stack for stack in state.similarity_stacks for member in stack["members"]
     }
@@ -1337,12 +1351,18 @@ def results_table(state, result_page=1, show_hidden=False, show_frozen=False):
     visible_results = [item for item in table_results if item["logical_day"] == selected_day]
     navigation = day_navigation(state, result_page, show_hidden, show_frozen)
     hidden_count = sum(item.get("hidden", False) for item in state.results)
-    hidden_ids = {item["id"] for item in state.results if item.get("hidden", False)}
-    frozen_ids = {item["id"] for item in state.results if item.get("frozen", False)}
-    collapsed = sum(
-        (show_hidden or not item.get("hidden")) and (show_frozen or not item.get("frozen"))
-        for item in state.results
-    ) - len(table_results)
+    if stacks_by_photo:
+        hidden_ids = {item["id"] for item in state.results if item.get("hidden", False)}
+        frozen_ids = {item["id"] for item in state.results if item.get("frozen", False)}
+    collapsed = (
+        sum(
+            (show_hidden or not item.get("hidden")) and (show_frozen or not item.get("frozen"))
+            for item in state.results
+        )
+        - len(table_results)
+        if stacks_by_photo
+        else 0
+    )
     collapsed_summary = (
         f'<p class="muted">В таблице: {len(table_results)}; свёрнуто альтернатив: {collapsed}. '
         "Они доступны через «ещё N похожих».</p>"
@@ -1374,7 +1394,7 @@ def results_table(state, result_page=1, show_hidden=False, show_frozen=False):
                 if visible_stack_count > 1
                 else '<small class="muted">Нет видимых похожих</small>'
             )
-        else:
+        elif state.similarity_enabled:
             similarity = (
                 '<small class="muted">'
                 + ("похожих нет" if item.get("filter_status") == "selected" else "не проверено")
@@ -1450,8 +1470,11 @@ def results_table(state, result_page=1, show_hidden=False, show_frozen=False):
             f"{freeze_form(state, item['id'], item.get('included_in_report', False), item.get('frozen', False), result_page)}"
             f'</div><div class="day-control"><small>День</small>{day_form}</div>'
             f"</div></td></tr>"
-            f'<tr class="similarity-row" data-stack-id="{esc(stack["id"]) if stack else ""}"><td colspan="2">{similarity}</td></tr>'
         )
+        if state.similarity_enabled:
+            rows.append(
+                f'<tr class="similarity-row" data-stack-id="{esc(stack["id"]) if stack else ""}"><td colspan="2">{similarity}</td></tr>'
+            )
     map_only = []
     visible_ids = {item["id"] for item in visible_results}
     for item in state.results:
@@ -1474,6 +1497,12 @@ def results_table(state, result_page=1, show_hidden=False, show_frozen=False):
 <form method="get" action="/#days"><input type="hidden" name="page" value="{result_page}">
 <label><input type="checkbox" name="show_hidden" value="1" data-show-hidden {"checked" if show_hidden else ""}> Показать скрытые фото ({hidden_count})</label>
 <label><input type="checkbox" name="show_frozen" value="1" data-show-hidden {"checked" if show_frozen else ""}> Показать замороженные фото ({sum(item.get("frozen", False) for item in state.results)})</label>
+<noscript><button type="submit">Применить</button></noscript></form>
+<form method="post" action="/set-similarity">{csrf(state)}
+<input type="hidden" name="return_page" value="{result_page}">
+<input type="hidden" name="show_hidden" value="{int(show_hidden)}">
+<input type="hidden" name="show_frozen" value="{int(show_frozen)}">
+<label><input type="checkbox" name="enabled" value="1" data-show-hidden {"checked" if state.similarity_enabled else ""} {"disabled" if state.similarity_job["status"] == "running" else ""}> Отбор похожих фото</label>
 <noscript><button type="submit">Применить</button></noscript></form>
 <form method="post" action="/confirm-days">{csrf(state)}<button type="submit">Подтвердить все предложенные дни</button></form>
 {collapsed_summary}{"".join(map_only)}<div class="results-layout"><aside class="map-panel"><div id="results-map"></div>
@@ -1769,6 +1798,15 @@ def handler_class(state, logger, events_path):
                 elif path == "/confirm-days":
                     count = state.confirm_days()
                     product_event(events_path, "photo_days_confirmed", photos=count)
+                elif path == "/set-similarity":
+                    return_page = max(1, int(form.get("return_page", ["1"])[0]))
+                    location = f"/?page={return_page}#days"
+                    state.set_similarity_enabled(form.get("enabled", ["0"])[0] == "1")
+                elif (
+                    path in {"/analyze-similarity", "/choose-similar", "/keep-similar"}
+                    and not state.similarity_enabled
+                ):
+                    raise ValueError("Сначала включите отбор похожих фото.")
                 elif path == "/analyze-similarity":
                     state.start_similarity_analysis(float(form.get("rapid_seconds", ["3"])[0]))
                     product_event(events_path, "similarity_analysis_started")

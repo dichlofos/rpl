@@ -282,8 +282,9 @@ def test_inline_similarity_selection_and_keep_all(tmp_path):
     state.reports = [{"id": "report-1", "name": "Trip", "track_count": 1}]
     state.select_report("report-1")
     state.match({"0": "-03:00"}, 900)
+    assert "не проверено" not in results_table(state)
+    state.set_similarity_enabled(True)
     assert "не проверено" in results_table(state)
-
     state._analyze_similarity()
     stack = state.similarity_stacks[0]
     rendered = results_table(state)
@@ -297,6 +298,13 @@ def test_inline_similarity_selection_and_keep_all(tmp_path):
     assert len(visible) == 2
     assert chosen in {item["id"] for item in visible}
     assert results_table(state).count("data-photo-row ") == 2
+    state.set_similarity_enabled(False)
+    plain = results_table(state)
+    assert plain.count("data-photo-row ") == 3
+    assert "similarity-row" not in plain and "<template" not in plain
+    assert "Отбор похожих фото" in plain
+    state.set_similarity_enabled(True)
+    assert len(review_results(state)[0]) == 2
     # Alternatives remain available on the representative's day.
     chosen_day = next(item["logical_day"] for item in visible if item["id"] == chosen)
     chosen_page = result_days(state).index(chosen_day) + 1
@@ -410,6 +418,8 @@ def test_reopening_report_restores_results_without_interpolation_or_sync(tmp_pat
     assert resumed.restored_results
     assert resumed.results == first.results
     assert resumed.offsets == first.offsets
+    assert not resumed.similarity_enabled
+    resumed.set_similarity_enabled(True)
     assert resumed.rapid_seconds == 0
     assert resumed.similarity_job["status"] == "complete"
     rendered = page(resumed)
