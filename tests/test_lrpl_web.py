@@ -474,7 +474,7 @@ def test_day_navigation_columns_and_unassigned(tmp_path):
     assert 'href="/?page=13#days">Без дня' in day_navigation(state, 1)
 
 
-def test_all_photos_of_day_share_one_page(tmp_path):
+def test_day_limit_after_visibility_filters(tmp_path):
     from lrpl.webapp import results_table
 
     make_jpeg(tmp_path / "photo.jpg")
@@ -489,7 +489,21 @@ def test_all_photos_of_day_share_one_page(tmp_path):
     state.results = [dict(sample, id=f"photo-{i}", logical_day=1) for i in range(501)]
     state.results.append(dict(sample, id="next-day", logical_day=2))
     rendered = results_table(state, 1)
-    assert rendered.count("data-photo-row ") == 501
+    assert rendered.count('class="result-row"') == 300
+    assert "Показаны первые 300 из 501" in rendered
+    assert '/thumbnail/photo-299"' in rendered
+    assert '/thumbnail/photo-300"' not in rendered
+    state.results[0]["hidden"] = True
+    state.results[1].update(frozen=True, included_in_report=True)
+    filtered = results_table(state, 1)
+    assert "Показаны первые 300 из 499" in filtered
+    assert '/thumbnail/photo-301"' in filtered
+    assert '/thumbnail/photo-302"' not in filtered
+    assert 'aria-label="Всего фото: 501"' in filtered
+    assert results_table(state, 1, True, True).count('class="result-row"') == 300
+    for item in state.results[2:201]:
+        item["hidden"] = True
+    assert "Показаны первые" not in results_table(state, 1)
     assert 'data-photo-id="next-day"' not in rendered
     assert 'name="return_page" value="1"' in rendered
     rendered = results_table(state, 2)

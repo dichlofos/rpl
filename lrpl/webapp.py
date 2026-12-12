@@ -32,6 +32,7 @@ from .logging_setup import product_event, setup_logging
 from .results_map import RESULTS_MAP_JS
 from .similarity import group_similar_photos, group_temporal_episodes, shooting_intervals
 
+DAY_PHOTO_LIMIT = 300
 MAX_FORM_SIZE = 1024 * 1024
 SIMILARITY_EPISODE_GAP_SECONDS = 10
 SIMILARITY_DIFFERENCE_HASH_DISTANCE = 24
@@ -1348,10 +1349,22 @@ def results_table(state, result_page=1, show_hidden=False, show_frozen=False):
     days = result_days(state)
     result_page = min(max(result_page, 1), len(days))
     selected_day = days[result_page - 1]
-    visible_results = [item for item in table_results if item["logical_day"] == selected_day]
+    day_results = [item for item in table_results if item["logical_day"] == selected_day]
+    visible_results = day_results[:DAY_PHOTO_LIMIT]
+    visible_ids = {item["id"] for item in visible_results}
+    limit_notice = ""
+    if len(day_results) > DAY_PHOTO_LIMIT:
+        limit_notice = (
+            f'<p class="day-limit">Показаны первые {DAY_PHOTO_LIMIT} из {len(day_results)} фото. '
+            "Чтобы увидеть следующие, скройте ненужные кадры или заморозьте готовые. "
+        )
+        if show_hidden or show_frozen:
+            limit_notice += "Отключите показ скрытых и замороженных фото."
+        limit_notice = limit_notice.rstrip() + "</p>"
     navigation = day_navigation(state, result_page, show_hidden, show_frozen)
     hidden_count = sum(item.get("hidden", False) for item in state.results)
     if stacks_by_photo:
+        rendered_ids = visible_ids.copy()
         hidden_ids = {item["id"] for item in state.results if item.get("hidden", False)}
         frozen_ids = {item["id"] for item in state.results if item.get("frozen", False)}
     collapsed = (
@@ -1370,6 +1383,7 @@ def results_table(state, result_page=1, show_hidden=False, show_frozen=False):
         else ""
     )
     templates = {}
+    stack_counts = {}
     time_sources = {p.id: p.time_source for p in state.photos}
     rows = []
     for item in visible_results:
@@ -1377,16 +1391,33 @@ def results_table(state, result_page=1, show_hidden=False, show_frozen=False):
         if stack:
             stack_id = stack["id"]
             if stack_id not in templates:
-                templates[stack_id] = (
-                    f'<template id="stack-{esc(stack_id)}">'
-                    + similarity_cards(state, [stack], show_hidden, result_page, show_frozen)
-                    + "</template>"
-                )
-            visible_stack_count = sum(
-                (show_hidden or member["id"] not in hidden_ids)
-                and (show_frozen or member["id"] not in frozen_ids)
-                for member in stack["members"]
-            )
+                members = []
+                for member in stack["members"]:
+                    photo_id = member["id"]
+                    if (not show_hidden and photo_id in hidden_ids) or (
+                        not show_frozen and photo_id in frozen_ids
+                    ):
+                        continue
+                    if photo_id not in rendered_ids and len(rendered_ids) >= DAY_PHOTO_LIMIT:
+                        continue
+                    rendered_ids.add(photo_id)
+                    members.append(member)
+                stack_counts[stack_id] = len(members)
+                if len(members) > 1:
+                    templates[stack_id] = (
+                        f'<template id="stack-{esc(stack_id)}">'
+                        + similarity_cards(
+                            state,
+                            [{**stack, "members": members}],
+                            show_hidden,
+                            result_page,
+                            show_frozen,
+                        )
+                        + "</template>"
+                    )
+                else:
+                    templates[stack_id] = ""
+            visible_stack_count = stack_counts[stack_id]
             similarity = (
                 f'<details data-similarity="stack-{esc(stack_id)}">'
                 f"<summary>ещё {visible_stack_count - 1} похожих</summary>"
@@ -1476,7 +1507,6 @@ def results_table(state, result_page=1, show_hidden=False, show_frozen=False):
                 f'<tr class="similarity-row" data-stack-id="{esc(stack["id"]) if stack else ""}"><td colspan="2">{similarity}</td></tr>'
             )
     map_only = []
-    visible_ids = {item["id"] for item in visible_results}
     for item in state.results:
         if (
             not item.get("frozen")
@@ -1505,11 +1535,11 @@ def results_table(state, result_page=1, show_hidden=False, show_frozen=False):
 <label><input type="checkbox" name="enabled" value="1" data-show-hidden {"checked" if state.similarity_enabled else ""} {"disabled" if state.similarity_job["status"] == "running" else ""}> Отбор похожих фото</label>
 <noscript><button type="submit">Применить</button></noscript></form>
 <form method="post" action="/confirm-days">{csrf(state)}<button type="submit">Подтвердить все предложенные дни</button></form>
-{collapsed_summary}{"".join(map_only)}<div class="results-layout"><aside class="map-panel"><div id="results-map"></div>
+{collapsed_summary}{limit_notice}{"".join(map_only)}<div class="results-layout"><aside class="map-panel"><div id="results-map"></div>
 <div id="results-map-message">Определяем видимые фотографии…</div>
 <button type="button" class="map-overview" id="map-overview">Показать путешествие</button></aside>
 <div class="results-table"><table><thead><tr><th>Фото</th><th>Сведения и день</th></tr></thead>
-<tbody>{"".join(rows)}</tbody></table>{"".join(templates.values())}{navigation}</div></div></section>"""
+<tbody>{"".join(rows)}</tbody></table>{"".join(templates.values())}{limit_notice}{navigation}</div></div></section>"""
 
 
 def handler_class(state, logger, events_path):
