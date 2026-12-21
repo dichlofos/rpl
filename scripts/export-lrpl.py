@@ -79,7 +79,7 @@ def photo_filename(day, number, local, key, caption):
     if len(slug) > 60:
         slug = slug[:61].rsplit("-", 1)[0][:60].rstrip("-")
     day_part = f"{day:02d}" if day is not None else "xx"
-    stamp = local.strftime("%m.%d_%H.%M.%S") if local else "00.00_00.00.00"
+    stamp = local.strftime("%m.%d_%H.%M") if local else "00.00_00.00"
     suffix = f"_{slug}" if slug else ""
     return f"{day_part}_{number:03d}_{stamp}_{key}{suffix}.jpg"
 
