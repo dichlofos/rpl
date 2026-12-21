@@ -28,14 +28,18 @@ def selected_photos(database, report, keys):
         db.row_factory = sqlite3.Row
         rows = db.execute(
             """
-            SELECT b.report_id, b.local_time_offset_seconds, b.calibration_json, r.path,
+            SELECT ROW_NUMBER() OVER (
+                       PARTITION BY b.report_id, x.logical_day
+                       ORDER BY x.normalized_at, p.relative_path, x.photo_key, p.id
+                   ) AS day_number,
+                   b.report_id, b.local_time_offset_seconds, b.calibration_json, r.path,
                    p.id, p.camera, p.relative_path, p.captured_at, x.photo_key, x.logical_day,
                    x.normalized_at, x.result_json, x.hidden, x.frozen, a.document_json
             FROM batch_photos x JOIN batches b ON x.batch_id=b.id
             JOIN photo_roots r ON b.root_id=r.id JOIN photos p ON p.id=x.photo_id
             LEFT JOIN photo_annotations a ON a.photo_id=p.id
             WHERE x.included_in_report=1 AND (? IS NULL OR b.report_id=?)
-            ORDER BY x.logical_day IS NULL, x.logical_day, x.normalized_at, p.relative_path
+            ORDER BY x.logical_day IS NULL, x.logical_day, day_number
         """,
             (report, report),
         ).fetchall()
@@ -50,6 +54,34 @@ def selected_photos(database, report, keys):
             raise ValueError("Нет в отборе: " + ", ".join(sorted(missing)))
         rows = [row for row in rows if row["photo_key"] in keys]
     return rows
+
+
+TRANSLIT = str.maketrans(
+    {
+        **dict(zip("абвгдезийклмнопрстуфыэ", "abvgdeziyklmnoprstufye", strict=True)),
+        "ё": "yo",
+        "ж": "zh",
+        "х": "kh",
+        "ц": "ts",
+        "ч": "ch",
+        "ш": "sh",
+        "щ": "shch",
+        "ъ": "",
+        "ь": "",
+        "ю": "yu",
+        "я": "ya",
+    }
+)
+
+
+def photo_filename(day, number, local, key, caption):
+    slug = re.sub("[^a-z0-9]+", "-", caption.lower().translate(TRANSLIT)).strip("-")
+    if len(slug) > 60:
+        slug = slug[:61].rsplit("-", 1)[0][:60].rstrip("-")
+    day_part = f"{day:02d}" if day is not None else "xx"
+    stamp = local.strftime("%m%d_%H%M%S") if local else "0000_000000"
+    suffix = f"_{slug}" if slug else ""
+    return f"{day_part}_{number:03d}_{stamp}_{key}{suffix}.jpg"
 
 
 def renderer(browser):
@@ -99,9 +131,6 @@ def render(page, row, directory, width, quality):
     key = row["photo_key"] or row["id"]
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", key):
         raise ValueError("Некорректный ID фото")
-    target = directory / f"{key}.jpg"
-    if target.exists():
-        raise ValueError(f"Повторный ID {key}")
     root = Path(row["path"]).resolve()
     source = (root / row["relative_path"]).resolve()
     if not source.is_relative_to(root):
@@ -128,6 +157,9 @@ def render(page, row, directory, width, quality):
         moment = normalized_time(parse_iso_datetime(row["captured_at"]), offset)
     zone = timezone(timedelta(seconds=row["local_time_offset_seconds"] or 0))
     local = moment.astimezone(zone) if moment else None
+    target = directory / photo_filename(
+        row["logical_day"], row["day_number"], local, key, doc.get("caption", {}).get("text", "")
+    )
     display = {
         "date": local.strftime("%d.%m.%Y") if local else "Дата неизвестна",
         "time": local.strftime("%H:%M") if local else "Время неизвестно",
@@ -182,6 +214,9 @@ def main():
     if args.output.exists():
         parser.error("Выберите новый каталог для выгрузки")
     rows = selected_photos(args.database, args.report, args.keys)
+    keys = [row["photo_key"] or row["id"] for row in rows]
+    if len(set(keys)) != len(keys):
+        raise ValueError("Повторный ID фото")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
         directory = Path(tmp)
