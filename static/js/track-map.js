@@ -1,5 +1,6 @@
+import { anomalyPanel } from "./anomaly-panel.mjs";
 import { retainedPointIndices } from "./track-simplify.mjs";
-import { createElevationChart } from "./track-elevation.mjs?v=3";
+import { createElevationChart } from "./track-elevation.mjs?v=4";
 import { routeSegments, routeGeometry } from "./track-geometry.mjs";
 import { createWaypointEditor } from "./waypoints.mjs?v=labels-1";
 
@@ -106,6 +107,7 @@ if (mapElement) {
 
   const setEditorState = (active) => {
     editing = active;
+    anomalies.toggle(active && !!coordinates().length);
     addingWaypoint = false;
     editor.querySelector('[data-editor-action="start"]').classList.toggle("d-none", active);
     editor.querySelector("[data-editor-tools]").classList.toggle("d-none", !active || !coordinates().length);
@@ -170,7 +172,15 @@ if (mapElement) {
     });
     const nonEmpty = grouped.filter((segment) => segment?.length);
     feature.geometry = routeGeometry(nonEmpty);
+    anomalies.reset();
+    editor.querySelector("[data-anomalies]").classList.toggle("d-none", !pointMarkers.length);
     drawTrack();
+  };
+
+  const selectOnMap = (marker) => {
+    selectMarker(marker);
+    anomalies.selectOnMap(marker);
+    elevationChart.focus(marker.options.coordinate);
   };
 
   const makeMarkers = () => {
@@ -186,7 +196,7 @@ if (mapElement) {
           segmentIndex,
         }).addTo(map);
         index += 1;
-        marker.on("click", () => selectMarker(marker));
+        marker.on("click", () => selectOnMap(marker));
         marker.on("dragstart", () => selectMarker(marker));
         marker.on("drag", () => {
           const latlng = marker.getLatLng();
@@ -195,7 +205,7 @@ if (mapElement) {
           rebuildGeometry();
         });
         marker.on("contextmenu", () => {
-          selectMarker(marker);
+          selectOnMap(marker);
           L.popup()
             .setLatLng(marker.getLatLng())
             .setContent('<div class="d-grid gap-2"><button class="btn btn-sm btn-outline-secondary" data-popup-action="before">Отрезать до этой точки</button><button class="btn btn-sm btn-outline-secondary" data-popup-action="after">Отрезать после этой точки</button></div>')
@@ -280,6 +290,31 @@ if (mapElement) {
       showError(error.message);
     }
   };
+
+  const anomalies = editor ? anomalyPanel(editor.querySelector("[data-anomalies]"), {
+    markers: () => pointMarkers,
+    segments,
+    focus(marker, reference) {
+      clearArea();
+      map.closePopup();
+      selectMarker(marker);
+      const bounds = L.latLngBounds([marker.getLatLng()]);
+      if (reference) bounds.extend([reference[1], reference[0]]);
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 18, animate: false });
+      elevationChart.focus(marker.options.coordinate);
+    },
+    cut(marker) {
+      selectMarker(marker);
+      trim("before");
+    },
+    remove(marker) {
+      clearArea();
+      clearMarkerSelection();
+      marker.remove();
+      pointMarkers = pointMarkers.filter(point => point !== marker);
+      rebuildGeometry();
+    },
+  }) : null;
 
   const startEditing = () => {
     originalFeature = structuredClone(feature);

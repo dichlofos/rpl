@@ -46,6 +46,25 @@
         <button class="btn btn-sm btn-primary d-none" type="button" data-editor-action="save">Сохранить</button>
         <button class="btn btn-sm btn-outline-primary d-none" type="button" data-editor-action="add-waypoint">Добавить путевую точку</button>
         <button class="btn btn-sm btn-outline-secondary d-none" type="button" data-editor-action="cancel">Отмена</button>
+        <details class="w-100 border rounded p-2 d-none" data-anomalies
+                 data-url="{% url 'tracks:anomaly-data' track.public_id %}">
+          <summary class="fw-semibold">Поиск аномалий</summary>
+          <div class="mt-2 d-flex flex-wrap gap-2 align-items-end" data-thresholds></div>
+          <p class="small text-secondary my-2">
+            Для скачка должны быть превышены и скорость, и смещение по соответствующей оси.
+            Разрывы сегментов не проверяются. Время в UTC. Поиск не меняет трек.
+          </p>
+          <button type="button" class="btn btn-outline-primary btn-sm" data-scan>Найти аномалии</button>
+          <span class="small" role="status" data-scan-status></span>
+          <div class="list-group mt-2 overflow-auto" style="max-height: 12rem" data-issues></div>
+          <div class="d-none mt-2" data-inspect>
+            <div class="small mb-1" data-point-info></div>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-prev>← Предыдущая точка</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-next>Следующая точка →</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-remove>Удалить выбранную точку</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-cut>Отрезать до выбранной</button>
+          </div>
+        </details>
         <fieldset class="w-100 border rounded p-2 d-none" data-simplify-tools>
           <legend class="float-none w-auto fs-6 px-1 mb-1">Удаление лишних точек</legend>
           <div class="d-flex flex-wrap align-items-end gap-2">
@@ -147,5 +166,5 @@
 
 {% block scripts %}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="{% static 'js/track-map.js' %}?v=waypoint-labels-1"></script>
+  <script type="module" src="{% static 'js/track-map.js' %}?v=anomalies-1"></script>
 {% endblock %}

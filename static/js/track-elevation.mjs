@@ -169,6 +169,11 @@ export const createElevationChart = (container, onPoint = () => {}) => {
       profile = buildElevationProfile(segments);
       draw();
     },
+    focus(coordinate) {
+      const index = profile.points.findIndex(point => point.coordinate === coordinate);
+      if (index >= 0) select(index);
+      else clearSelection();
+    },
     showError() {
       message.textContent = "Не удалось загрузить данные высотного профиля.";
     },

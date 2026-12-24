@@ -15,6 +15,7 @@ from django.views.decorators.http import require_GET, require_http_methods
 
 from regions.models import TrackRegion
 
+from .anomalies import point_times, previous_finish
 from .archive_services import restore_original
 from .forms import GroupChoiceForm, TrackUploadForm
 from .group_services import assign_track
@@ -140,6 +141,14 @@ def track_detail(request, public_id):
             "groups": track.groups.all(),
         },
     )
+
+
+@login_required
+@require_GET
+def anomaly_data(request, public_id):
+    track = get_object_or_404(Track, public_id=public_id)
+    require_manage(request.user, track)
+    return JsonResponse({"times": point_times(track), "previous": previous_finish(track)})
 
 
 def track_geojson(request, public_id):
