@@ -73,6 +73,7 @@ class TrackTests(TestCase):
         self.assertContains(detail_response, "track-map")
         self.assertContains(detail_response, 'id="track-elevation"')
         self.assertContains(detail_response, "Высотный профиль")
+        self.assertContains(detail_response, "← Все треки")
         self.assertEqual(geojson_response.status_code, 200)
         self.assertEqual(geojson_response.json()["properties"]["name"], "Test route")
 

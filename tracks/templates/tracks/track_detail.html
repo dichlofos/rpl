@@ -8,7 +8,11 @@
 
 {% block content %}
 <nav aria-label="Хлебные крошки" class="mb-3">
-  <a href="{% url 'tracks:list' %}" class="text-decoration-none">← Все треки</a>
+  {% for group in groups %}
+    <a href="{{ group.get_absolute_url }}#track-{{ track.public_id }}" class="text-decoration-none">← К трекам группы «{{ group.name }}»</a>
+  {% empty %}
+    <a href="{% url 'tracks:list' %}" class="text-decoration-none">← Все треки</a>
+  {% endfor %}
 </nav>
 <div class="row g-4">
   <div class="col-lg-9">

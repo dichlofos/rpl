@@ -184,7 +184,13 @@ class GroupTests(TestCase):
         track = Track.objects.get(name="Uploaded")
         self.assertEqual(list(track.groups.all()), [self.group])
         response = self.client.get(track.get_absolute_url())
-        self.assertContains(response, self.group.get_absolute_url())
+        self.assertContains(
+            response, f'href="{self.group.get_absolute_url()}#track-{track.public_id}"'
+        )
+        self.assertNotContains(response, "← Все треки")
+        self.assertContains(
+            self.client.get(self.group.get_absolute_url()), f'id="track-{track.public_id}"'
+        )
         self.client.post(
             reverse("tracks:group", args=[track.public_id]), {"group": str(self.other.public_id)}
         )

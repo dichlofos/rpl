@@ -40,7 +40,7 @@
   <div id="group-map-error" class="alert alert-danger d-none" role="alert"></div>
   <ol class="list-group mb-4">
     {% for entry in entries %}
-      <li class="list-group-item d-flex flex-wrap align-items-center gap-3" data-group-track="{{ entry.track.public_id }}"
+      <li id="track-{{ entry.track.public_id }}" class="list-group-item d-flex flex-wrap align-items-center gap-3" data-group-track="{{ entry.track.public_id }}"
           {% if can_edit and entry.track.points_count %}data-batch-url="{% url 'tracks:anomaly-data' entry.track.public_id %}?batch=1"{% endif %}>
         <label class="d-flex align-items-center gap-2">
           <input type="checkbox" class="form-check-input mt-0" data-track-visible checked disabled
