@@ -112,10 +112,15 @@
                   aria-describedby="elevation-help-text">?</button>
           <span id="elevation-help-text" class="elevation-help-tooltip" role="tooltip">
             Расстояние по горизонтали, без учёта промежутков между сегментами.
-            Пропуски высоты не соединяются.
+            При синхронизации видны только точки в пределах карты.
+            Расстояние отсчитывается от старта. Щелчок по профилю центрирует карту.
           </span>
         </span>
       </div>
+      <label class="form-check d-flex align-items-center gap-2 mb-2">
+        <input type="checkbox" class="form-check-input mt-0" data-profile-sync checked>
+        <span class="small">Синхронизировать с картой</span>
+      </label>
       <p class="small text-secondary mb-2" data-elevation-message>Загрузка высотного профиля…</p>
       <svg class="elevation-chart d-none" tabindex="0" role="group"
            aria-label="Высотный профиль: расстояние в километрах, высота в метрах. Стрелки влево и вправо выбирают точку."
@@ -166,5 +171,5 @@
 
 {% block scripts %}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="{% static 'js/track-map.js' %}?v=anomalies-1"></script>
+  <script type="module" src="{% static 'js/track-map.js' %}?v=profile-sync-1"></script>
 {% endblock %}

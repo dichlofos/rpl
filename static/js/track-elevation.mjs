@@ -35,6 +35,36 @@ export const buildElevationProfile = (segments) => {
   };
 };
 
+// Keep the original chainage. A detour outside the map breaks the line just like a GPX gap.
+export function visibleProfile(full, contains) {
+  if (!contains) return full;
+  const runs = [];
+  const points = [];
+  let min = Infinity;
+  let max = -Infinity;
+  for (const source of full.runs) {
+    let run = null;
+    for (const point of source) {
+      if (!contains(point.coordinate)) {
+        run = null;
+        continue;
+      }
+      if (!run) {
+        run = [];
+        runs.push(run);
+      }
+      run.push(point);
+      points.push(point);
+      min = Math.min(min, point.elevation);
+      max = Math.max(max, point.elevation);
+    }
+  }
+  return {
+    runs, points, distance: full.distance,
+    minElevation: points.length ? min : null, maxElevation: points.length ? max : null,
+  };
+}
+
 const svgNode = (name, attributes, text) => {
   const node = document.createElementNS("http://www.w3.org/2000/svg", name);
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
@@ -45,11 +75,17 @@ const number = (value, digits = 0) => value.toLocaleString("ru-RU", {
   maximumFractionDigits: digits,
 });
 
-export const createElevationChart = (container, onPoint = () => {}) => {
+export const createElevationChart = (container, onPoint = () => {}, onCenter = () => {}) => {
   const svg = container.querySelector("svg");
   const message = container.querySelector("[data-elevation-message]");
   const readout = container.querySelector("[data-elevation-readout]");
+  let full = null;
   let profile = null;
+  let pinned = null;
+  let indices = new Map();
+  let breaks = new Set();
+  let start = 0;
+  let span = 0;
   let selected = -1;
   let cursor;
   let dot;
@@ -66,7 +102,7 @@ export const createElevationChart = (container, onPoint = () => {}) => {
     selected = -1;
     cursor?.setAttribute("visibility", "hidden");
     dot?.setAttribute("visibility", "hidden");
-    readout.textContent = "Наведите на график или используйте стрелки ← →, чтобы посмотреть высоту точки.";
+    readout.textContent = "Наведите на точку, чтобы увидеть высоту. Щёлкните по профилю, чтобы показать точку в центре карты.";
     onPoint(null);
   };
 
@@ -80,9 +116,16 @@ export const createElevationChart = (container, onPoint = () => {}) => {
     dot.setAttribute("cx", x(point.distance));
     dot.setAttribute("cy", y(point.elevation));
     dot.setAttribute("visibility", "visible");
-    readout.textContent = `${number(point.distance / 1000, 2)} км · ${number(point.elevation)} м`;
+    readout.textContent = `${number(point.distance / 1000, 3)} км · ${number(point.elevation)} м`;
     onPoint(point.coordinate);
   };
+
+  const highlight = coordinate => {
+    const index = indices.get(coordinate);
+    if (index === undefined) clearSelection();
+    else select(index);
+  };
+  const restore = () => highlight(pinned);
 
   const draw = () => {
     if (!profile) return;
@@ -93,7 +136,8 @@ export const createElevationChart = (container, onPoint = () => {}) => {
     readout.classList.toggle("d-none", !hasElevation);
     message.textContent = hasElevation
       ? `Высота: ${number(profile.minElevation)}–${number(profile.maxElevation)} м.`
-      : "В этом треке нет данных о высоте.";
+      : full.points.length ? "На видимом участке нет точек с высотой. Отдалите карту или отключите синхронизацию."
+        : "В этом треке нет данных о высоте.";
     if (!hasElevation) return;
 
     width = Math.max(320, container.clientWidth);
@@ -102,8 +146,9 @@ export const createElevationChart = (container, onPoint = () => {}) => {
     const padding = Math.max(5, (profile.maxElevation - profile.minElevation) * 0.1);
     const min = profile.minElevation - padding;
     const max = profile.maxElevation + padding;
-    const distanceMax = profile.distance || 1;
-    x = (distance) => left + distance / distanceMax * (width - left - right);
+    start = profile === full ? 0 : profile.points[0].distance;
+    span = (profile === full ? full.distance : profile.points.at(-1).distance) - start;
+    x = distance => left + (span ? (distance - start) / span : 0.5) * (width - left - right);
     y = (elevation) => bottom - (elevation - min) / (max - min) * (bottom - top);
     const ticks = width < 500 ? 2 : 4;
     for (let i = 0; i <= 4; i += 1) {
@@ -112,8 +157,10 @@ export const createElevationChart = (container, onPoint = () => {}) => {
       svg.append(svgNode("text", { x: left - 8, y: y(elevation) + 4, "text-anchor": "end" }, number(elevation)));
     }
     for (let i = 0; i <= ticks; i += 1) {
-      const distance = distanceMax * i / ticks;
-      svg.append(svgNode("text", { x: x(distance), y: bottom + 20, "text-anchor": "middle" }, number(distance / 1000, 1)));
+      const distance = start + span * i / ticks;
+      const precision = span >= 1000 ? 1 : span >= 100 ? 2 : 3;
+      svg.append(svgNode("text", { x: x(distance), y: bottom + 20, "text-anchor": "middle" }, number(distance / 1000, precision)));
+      if (!span) break;
     }
     svg.append(svgNode("text", { x: left, y: 14 }, "Высота, м"));
     svg.append(svgNode("text", { x: width - right, y: height - 2, "text-anchor": "end" }, "Расстояние, км"));
@@ -132,13 +179,22 @@ export const createElevationChart = (container, onPoint = () => {}) => {
     cursor = svgNode("line", { y1: top, y2: bottom, class: "elevation-cursor", visibility: "hidden" });
     dot = svgNode("circle", { r: 4, class: "elevation-dot", visibility: "hidden" });
     svg.append(cursor, dot);
+    if (pinned) restore();
   };
 
-  svg.addEventListener("pointermove", (event) => {
-    if (!profile?.points.length) return;
-    const bounds = svg.getBoundingClientRect();
-    const position = (event.clientX - bounds.left) * width / bounds.width;
-    const distance = Math.max(0, Math.min(1, (position - left) / (width - left - right))) * profile.distance;
+  const setView = contains => {
+    if (!full) return;
+    profile = visibleProfile(full, contains);
+    breaks = new Set(profile.runs.map(run => run[0]));
+    indices = new Map(profile.points.map((point, index) => [point.coordinate, index]));
+    draw();
+  };
+
+  const locate = event => {
+    const matrix = svg.getScreenCTM();
+    if (!matrix || !profile?.points.length) return;
+    const position = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()).x;
+    const distance = start + Math.max(0, Math.min(1, (position - left) / (width - left - right))) * span;
     let low = 0;
     let high = profile.points.length - 1;
     while (low < high) {
@@ -146,11 +202,26 @@ export const createElevationChart = (container, onPoint = () => {}) => {
       if (profile.points[middle].distance < distance) low = middle + 1;
       else high = middle;
     }
+    if (low > 0 && breaks.has(profile.points[low]) && distance < profile.points[low].distance
+        && Math.abs(x(distance) - x(profile.points[low])) > 5
+        && Math.abs(x(distance) - x(profile.points[low - 1])) > 5) return;
     if (low > 0 && distance - profile.points[low - 1].distance < profile.points[low].distance - distance) low -= 1;
-    select(low);
+    return low;
+  };
+  const pointAt = event => {
+    const index = locate(event);
+    return index === undefined ? null : profile.points[index].coordinate;
+  };
+  svg.addEventListener("pointermove", event => highlight(pointAt(event)));
+  svg.addEventListener("click", event => {
+    const coordinate = pointAt(event);
+    if (!coordinate) return;
+    pinned = coordinate;
+    restore();
+    onCenter(coordinate);
   });
-  svg.addEventListener("pointerleave", clearSelection);
-  svg.addEventListener("blur", clearSelection);
+  svg.addEventListener("pointerleave", restore);
+  svg.addEventListener("blur", restore);
   svg.addEventListener("keydown", (event) => {
     if (!profile?.points.length || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
@@ -165,14 +236,19 @@ export const createElevationChart = (container, onPoint = () => {}) => {
     draw();
   }).observe(container);
   return {
-    update(segments) {
-      profile = buildElevationProfile(segments);
-      draw();
+    update(segments, contains) {
+      pinned = null;
+      full = buildElevationProfile(segments);
+      setView(contains);
+    },
+    setView,
+    hover(coordinate) {
+      if (coordinate) highlight(coordinate);
+      else restore();
     },
     focus(coordinate) {
-      const index = profile.points.findIndex(point => point.coordinate === coordinate);
-      if (index >= 0) select(index);
-      else clearSelection();
+      pinned = coordinate;
+      restore();
     },
     showError() {
       message.textContent = "Не удалось загрузить данные высотного профиля.";

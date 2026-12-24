@@ -1,6 +1,6 @@
 import { anomalyPanel } from "./anomaly-panel.mjs";
 import { retainedPointIndices } from "./track-simplify.mjs";
-import { createElevationChart } from "./track-elevation.mjs?v=4";
+import { createElevationChart } from "./track-elevation.mjs?v=5";
 import { routeSegments, routeGeometry } from "./track-geometry.mjs";
 import { createWaypointEditor } from "./waypoints.mjs?v=labels-1";
 
@@ -11,6 +11,7 @@ if (mapElement) {
   const map = L.map(mapElement);
   const editor = document.querySelector("#track-editor");
   const errorAlert = document.querySelector("#map-error");
+  const syncProfile = document.querySelector("[data-profile-sync]");
   let elevationMarker = null;
   const elevationChart = createElevationChart(document.querySelector("#track-elevation"), (coordinate) => {
     if (!coordinate) {
@@ -23,6 +24,8 @@ if (mapElement) {
     else elevationMarker = L.circleMarker(latlng, {
       radius: 7, color: "#0d6efd", weight: 3, fillColor: "#fff", fillOpacity: 1, interactive: false,
     }).addTo(map);
+  }, coordinate => {
+    map.panTo([coordinate[1], coordinate[0]], { animate: false });
   });
   let feature;
   let trackLayer;
@@ -72,13 +75,51 @@ if (mapElement) {
     }
   });
 
+  const visibleOnMap = () => {
+    if (!syncProfile.checked || map.getZoom() === undefined) return null;
+    const bounds = map.getBounds();
+    return ([lon, lat]) => bounds.contains([lat, lon]);
+  };
+  let projected = null;
+  const syncView = () => {
+    projected = null;
+    if (feature) elevationChart.setView(visibleOnMap());
+  };
+  map.on("moveend", () => {
+    projected = null;
+    if (syncProfile.checked) syncView();
+  });
+  syncProfile.addEventListener("change", syncView);
+
+  const hoverTrack = event => {
+    if (editing || !syncProfile.checked) return;
+    if (!projected) {
+      const contains = visibleOnMap();
+      projected = coordinates().filter(c => contains(c) && Number.isFinite(c[2]))
+        .map(c => [map.latLngToLayerPoint([c[1], c[0]]), c]);
+    }
+    let nearest = null;
+    let limit = 12;
+    for (const [position, coordinate] of projected) {
+      const distance = position.distanceTo(event.layerPoint);
+      if (distance <= limit) {
+        nearest = coordinate;
+        limit = distance;
+      }
+    }
+    elevationChart.hover(nearest);
+  };
+  const endHover = () => elevationChart.hover(null);
+
   const drawTrack = (fit = false) => {
-    elevationChart.update(segments());
+    projected = null;
+    elevationChart.update(segments(), visibleOnMap());
     if (trackLayer) {
       trackLayer.clearLayers();
       trackLayer.addData(feature);
     } else {
       trackLayer = L.geoJSON(feature, { style: { color: "#dc3545", weight: 5, opacity: 0.9 } }).addTo(map);
+      trackLayer.on("mousemove", hoverTrack).on("mouseout", endHover);
     }
     const bounds = trackLayer.getBounds();
     for (const point of feature.waypoints || []) bounds.extend([point.coordinates[1], point.coordinates[0]]);
@@ -102,6 +143,7 @@ if (mapElement) {
         L.circleMarker([points[0][1], points[0][0]], { radius: 7, color: "#198754", fillOpacity: 1 }).bindTooltip("Старт").addTo(map),
         L.circleMarker([points.at(-1)[1], points.at(-1)[0]], { radius: 7, color: "#212529", fillOpacity: 1 }).bindTooltip("Финиш").addTo(map),
       ];
+      for (const layer of endpointLayers) layer.on("mousemove", hoverTrack).on("mouseout", endHover);
     }
   };
 
@@ -196,6 +238,10 @@ if (mapElement) {
           segmentIndex,
         }).addTo(map);
         index += 1;
+        marker.on("mouseover", () => {
+          if (syncProfile.checked) elevationChart.hover(coordinate);
+        });
+        marker.on("mouseout", endHover);
         marker.on("click", () => selectOnMap(marker));
         marker.on("dragstart", () => selectMarker(marker));
         marker.on("drag", () => {

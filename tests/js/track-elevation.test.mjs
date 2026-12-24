@@ -1,4 +1,4 @@
-import { buildElevationProfile } from "../../static/js/track-elevation.mjs";
+import { buildElevationProfile, visibleProfile } from "../../static/js/track-elevation.mjs";
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const equal = (actual, expected, message) => assert(JSON.stringify(actual) === JSON.stringify(expected), message);
@@ -34,4 +34,16 @@ const single = buildElevationProfile([[[1, 1, 42]]]);
 equal(single.runs[0].length, 1, "single height is retained");
 const edited = buildElevationProfile([[input[0][0], input[0][2]]]);
 equal(edited.maxElevation, 0, "deleted summit no longer affects the range");
+const crop = visibleProfile(profile, ([lon]) => lon >= 0.001);
+equal(crop.points.map(p => p.distance), profile.points.slice(1).map(p => p.distance), "absolute distance");
+equal([crop.minElevation, crop.maxElevation], [-10, 20], "visible bounds");
+const reentry = visibleProfile(profile, ([lon]) => lon !== 0.001);
+equal(reentry.runs.map(run => run.length), [1, 1], "re-entry does not bridge hidden points");
+equal(reentry.maxElevation, 0, "hidden summit ignored");
+equal(visibleProfile(segments, () => true).runs.length, 2, "segment gaps retained");
+equal(visibleProfile(missing, () => true).runs.length, 2, "height gaps retained");
+equal(visibleProfile(profile, () => false).points.length, 0, "empty viewport");
+assert(visibleProfile(profile, null) === profile, "disabled sync restores original profile");
+assert(crop.points[0].coordinate === input[0][1], "identity retained for marker focus");
+equal(profile.runs[0].length, 3, "panning does not mutate profile");
 console.log("Elevation profile: distance, gaps, segments, missing/flat/negative heights and edits passed.");
