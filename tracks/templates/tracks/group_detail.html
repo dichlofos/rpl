@@ -22,6 +22,9 @@
   <span>Сброс: <strong>{{ elevation_loss_m|floatformat:0 }} м</strong></span>
 </div>
 {% if entries %}
+  {% if can_edit %}
+    {% include "tracks/group_batch.html" %}
+  {% endif %}
   <div class="d-flex flex-wrap justify-content-end gap-3 mb-2">
     <label class="form-check d-flex align-items-center gap-2 mb-0">
       <input class="form-check-input mt-0" type="checkbox" data-all-tracks-visible checked disabled>
@@ -37,7 +40,8 @@
   <div id="group-map-error" class="alert alert-danger d-none" role="alert"></div>
   <ol class="list-group mb-4">
     {% for entry in entries %}
-      <li class="list-group-item d-flex flex-wrap align-items-center gap-3" data-group-track="{{ entry.track.public_id }}">
+      <li class="list-group-item d-flex flex-wrap align-items-center gap-3" data-group-track="{{ entry.track.public_id }}"
+          {% if can_edit and entry.track.points_count %}data-batch-url="{% url 'tracks:anomaly-data' entry.track.public_id %}?batch=1"{% endif %}>
         <label class="d-flex align-items-center gap-2">
           <input type="checkbox" class="form-check-input mt-0" data-track-visible checked disabled
                  aria-label="Показать на карте: {{ entry.track.name }}">
@@ -79,6 +83,7 @@
 {% block scripts %}
 {% if entries %}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  {% if can_edit %}<script type="module" src="{% static 'js/group-batch.mjs' %}"></script>{% endif %}
   <script type="module" src="{% static 'js/group-map.js' %}?v=track-visibility-1"></script>
 {% endif %}
 {% endblock %}

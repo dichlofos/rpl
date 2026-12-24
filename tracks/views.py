@@ -148,7 +148,10 @@ def track_detail(request, public_id):
 def anomaly_data(request, public_id):
     track = get_object_or_404(Track, public_id=public_id)
     require_manage(request.user, track)
-    return JsonResponse({"times": point_times(track), "previous": previous_finish(track)})
+    data = {"times": point_times(track), "previous": previous_finish(track)}
+    if request.GET.get("batch") == "1":
+        data.update(geometry=track.geojson["geometry"], version=track.gpx_file.name)
+    return JsonResponse(data)
 
 
 def track_geojson(request, public_id):

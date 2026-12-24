@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import group_views, views
+from . import batch, group_views, views
 
 app_name = "tracks"
 
@@ -19,6 +19,7 @@ urlpatterns = [
     path("groups/", group_views.group_list, name="group-list"),
     path("groups/create/", group_views.group_create, name="group-create"),
     path("groups/<uuid:public_id>/", group_views.group_detail, name="group-detail"),
+    path("groups/<uuid:public_id>/simplify/", batch.simplify_group, name="group-simplify"),
     path("groups/<uuid:public_id>/geojson/", group_views.group_geojson, name="group-geojson"),
     path("groups/<uuid:public_id>/edit/", group_views.group_edit, name="group-edit"),
     path("groups/<uuid:public_id>/delete/", group_views.group_delete, name="group-delete"),

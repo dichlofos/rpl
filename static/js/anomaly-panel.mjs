@@ -13,7 +13,7 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut }) {
   const status = get("scan-status");
   const list = get("issues");
   const scan = get("scan");
-  const inputs = {};
+  const inputs = thresholdInputs(get("thresholds"), reset);
   let selected = -1;
   let times = [];
   let generation = 0;
@@ -26,20 +26,6 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut }) {
     get("inspect").classList.add("d-none");
     selected = -1;
   }
-  for (const [key, title] of Object.entries(fields)) {
-    const label = document.createElement("label");
-    label.className = "small";
-    label.textContent = title;
-    const input = document.createElement("input");
-    Object.assign(input, { type: "number", min: "0", step: "any", required: true,
-      value: defaults[key], className: "form-control form-control-sm" });
-    input.style.width = "7rem";
-    input.addEventListener("input", reset);
-    inputs[key] = input;
-    label.append(input);
-    get("thresholds").append(label);
-  }
-
   function inspect(index, reference, moveMap = true) {
     const points = markers();
     if (!points[index]) return;
@@ -55,13 +41,10 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut }) {
     if (moveMap) focus(points[index], reference);
   }
 
-  scan.addEventListener("click", async () => {
+  async function search(target) {
     reset();
-    const limits = {};
-    for (const [key, input] of Object.entries(inputs)) {
-      if (!input.reportValidity()) return;
-      limits[key] = input.valueAsNumber;
-    }
+    const limits = readLimits(inputs);
+    if (!limits) return;
     const token = generation;
     scan.disabled = true;
     status.textContent = "Проверяем трек…";
@@ -79,16 +62,12 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut }) {
       status.textContent = `Проверено переходов: ${checked}. Найдено: ${issues.length}. `
         + (previous ? `Старт сравнили с финишем «${data.previous.name}».` : "Нет предыдущего трека для сравнения старта.");
       for (const issue of issues) {
-        const { index, start, distance, height, seconds } = issue;
+        const { index, start } = issue;
         const button = document.createElement("button");
         button.type = "button";
         button.className = "list-group-item list-group-item-action py-1 small";
-        const reason = start ? "Старт" : [
-          issue.fast && `по карте ${(distance / seconds).toFixed(1)} м/с`,
-          issue.steep && `по высоте ${(height / seconds).toFixed(1)} м/с`,
-        ].filter(Boolean).join(", ");
-        button.textContent = `№${index + 1} · ${clock(times[index])} · ${reason} · ${Math.round(distance)} м`
-          + delta(height) + (start ? "" : ` за ${seconds} с`);
+        button.textContent = issueLabel(issue, times);
+        button.dataset.index = index;
         button.addEventListener("click", () => {
           list.querySelector(".active")?.classList.remove("active");
           button.classList.add("active");
@@ -96,18 +75,33 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut }) {
         });
         list.append(button);
       }
+      if (target) {
+        const match = Array.from(list.children).find(button => button.dataset.index === target);
+        if (match) {
+          match.click();
+          match.scrollIntoView({ block: "nearest" });
+        } else status.textContent += " Эта точка больше не отмечена.";
+      }
     } catch (error) {
       if (token === generation) status.textContent = error.message;
     } finally {
       if (token === generation) scan.disabled = false;
     }
-  });
+  }
+  scan.onclick = () => search();
   get("prev").onclick = () => inspect(selected - 1);
   get("next").onclick = () => inspect(selected + 1);
   get("remove").onclick = () => { if (selected >= 0) remove(markers()[selected]); };
   get("cut").onclick = () => { if (selected > 0) cut(markers()[selected]); };
   return {
     reset,
+    open(query) {
+      panel.open = true;
+      for (const [key, input] of Object.entries(inputs)) {
+        if (query.has(key)) input.value = query.get(key);
+      }
+      search(query.get("anomaly"));
+    },
     selectOnMap(marker) {
       if (selected < 0) return;
       list.querySelector(".active")?.classList.remove("active");
@@ -119,4 +113,42 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut }) {
       panel.classList.toggle("d-none", !active);
     },
   };
+}
+
+export function thresholdInputs(container, reset) {
+  const inputs = {};
+  for (const [key, title] of Object.entries(fields)) {
+    const label = document.createElement("label");
+    label.className = "small";
+    label.textContent = title;
+    const input = document.createElement("input");
+    Object.assign(input, { type: "number", min: "0", step: "any", required: true,
+      value: defaults[key], className: "form-control form-control-sm" });
+    input.style.width = "7rem";
+    input.addEventListener("input", reset);
+    inputs[key] = input;
+    label.append(input);
+    container.append(label);
+  }
+
+  return inputs;
+}
+
+export function readLimits(inputs) {
+  const limits = {};
+  for (const [key, input] of Object.entries(inputs)) {
+    if (!input.reportValidity()) return null;
+    limits[key] = input.valueAsNumber;
+  }
+  return limits;
+}
+
+export function issueLabel(issue, times) {
+  const { index, start, distance, height, seconds } = issue;
+  const reason = start ? "Старт" : [
+    issue.fast && `по карте ${(distance / seconds).toFixed(1)} м/с`,
+    issue.steep && `по высоте ${(height / seconds).toFixed(1)} м/с`,
+  ].filter(Boolean).join(", ");
+  return `№${index + 1} · ${clock(times[index])} · ${reason} · ${Math.round(distance)} м`
+    + delta(height) + (start ? "" : ` за ${seconds} с`);
 }

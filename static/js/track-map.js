@@ -1,4 +1,4 @@
-import { anomalyPanel } from "./anomaly-panel.mjs";
+import { anomalyPanel } from "./anomaly-panel.mjs?v=batch-1";
 import { retainedPointIndices } from "./track-simplify.mjs";
 import { createElevationChart } from "./track-elevation.mjs?v=5";
 import { routeSegments, routeGeometry } from "./track-geometry.mjs";
@@ -491,6 +491,11 @@ if (mapElement) {
       waypointEditor.redraw();
       waypointEditor.setNamesVisible(namesVisible);
       drawTrack(true);
+      const query = new URLSearchParams(location.search);
+      if (editor && coordinates().length && query.has("anomaly")) {
+        startEditing();
+        anomalies.open(query);
+      }
     })
     .catch((error) => {
       elevationChart.showError();
