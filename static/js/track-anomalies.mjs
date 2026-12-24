@@ -6,6 +6,24 @@ export const defaults = {
   startDistance: 100, startHeight: 50, speed: 4, climb: 2, minDistance: 30, minHeight: 25, maxSeconds: 30,
 };
 
+export function compareStart(previous, point, limits = defaults) {
+  const distance = distanceMeters(previous, point);
+  const height = heightChange(previous, point);
+  const matches = distance <= limits.startDistance
+    && (height === null || Math.abs(height) <= limits.startHeight);
+  return { distance, height, matches };
+}
+
+// Only look near the start. A return to camp later in the day is not a trim target.
+export function firstMatchingStart(points, times, previous, limits = defaults) {
+  if (!Number.isFinite(times[0])) return -1;
+  for (let i = 0; i < points.length; i++) {
+    if (!Number.isFinite(times[i]) || times[i] < times[0] || times[i] - times[0] > 900000) break;
+    if (compareStart(previous, points[i], limits).matches) return i;
+  }
+  return -1;
+}
+
 // Times and result indices refer to the current, flattened editor geometry.
 export function findAnomalies(segments, times, previous, limits = defaults) {
   const issues = [];
@@ -15,9 +33,8 @@ export function findAnomalies(segments, times, previous, limits = defaults) {
     for (let i = 0; i < segment.length; i++, index++) {
       const point = segment[i];
       if (!index && previous) {
-        const distance = distanceMeters(previous, point);
-        const height = heightChange(previous, point);
-        if (distance > limits.startDistance || Math.abs(height) > limits.startHeight) {
+        const { distance, height, matches } = compareStart(previous, point, limits);
+        if (!matches) {
           issues.push({ index, distance, height, start: true });
         }
       }

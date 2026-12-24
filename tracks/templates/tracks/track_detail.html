@@ -60,9 +60,15 @@
           </p>
           <button type="button" class="btn btn-outline-primary btn-sm" data-scan>Найти аномалии</button>
           <span class="small" role="status" data-scan-status></span>
+          <div class="mt-2 small" data-start-guide hidden>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-show-start>Показать старт и предыдущий финиш</button>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-candidate></button>
+            <div class="mt-1" data-start-note></div>
+          </div>
           <div class="list-group mt-2 overflow-auto" style="max-height: 12rem" data-issues></div>
           <div class="d-none mt-2" data-inspect>
             <div class="small mb-1" data-point-info></div>
+            <div class="small mb-2 fw-semibold" data-comparison></div>
             <button type="button" class="btn btn-sm btn-outline-secondary" data-prev>← Предыдущая точка</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" data-next>Следующая точка →</button>
             <button type="button" class="btn btn-sm btn-outline-danger" data-remove>Удалить выбранную точку</button>
@@ -175,5 +181,5 @@
 
 {% block scripts %}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="{% static 'js/track-map.js' %}?v=batch-1"></script>
+  <script type="module" src="{% static 'js/track-map.js' %}?v=start-guide-1"></script>
 {% endblock %}

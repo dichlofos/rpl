@@ -1,4 +1,4 @@
-import { defaults, findAnomalies } from "./track-anomalies.mjs";
+import { defaults, findAnomalies, compareStart, firstMatchingStart } from "./track-anomalies.mjs?v=start-guide-1";
 
 const fields = {
   startDistance: "Старт, м по карте", startHeight: "Старт, м по высоте",
@@ -8,7 +8,7 @@ const fields = {
 const clock = ms => Number.isFinite(ms) ? new Date(ms).toISOString().slice(11, 19) : "без времени";
 const delta = h => h === null ? "" : ` · Δh ${h > 0 ? "+" : ""}${Math.round(h)} м`;
 
-export function anomalyPanel(panel, { markers, segments, focus, remove, cut }) {
+export function anomalyPanel(panel, { markers, segments, focus, remove, cut, showFinish }) {
   const get = name => panel.querySelector(`[data-${name}]`);
   const status = get("scan-status");
   const list = get("issues");
@@ -18,7 +18,18 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut }) {
   let times = [];
   let generation = 0;
   let data;
+  let startMode = false;
+  const guide = get("start-guide");
+  const comparison = get("comparison");
+  const candidate = get("candidate");
+  function displayFinish() {
+    showFinish(startMode && panel.open ? data.previous.coordinate : null, inputs.startDistance.valueAsNumber);
+  }
+  panel.addEventListener("toggle", displayFinish);
   function reset() {
+    startMode = false;
+    guide.hidden = true;
+    displayFinish();
     generation++;
     scan.disabled = false;
     list.replaceChildren();
@@ -38,7 +49,43 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut }) {
     get("remove").disabled = points.length < 2;
     get("cut").disabled = index === 0;
     get("inspect").classList.remove("d-none");
+    comparison.textContent = "";
+    if (startMode) {
+      reference = data.previous.coordinate;
+      const { distance, height, matches } = compareStart(reference, points[index].options.coordinate, readLimits(inputs));
+      comparison.className = "small mb-2 fw-semibold " + (matches ? "text-success" : "text-danger");
+      comparison.textContent = `От предыдущего финиша: ${Math.round(distance)} м${delta(height)}`
+        + (height === null ? " · нет данных о перепаде" : "")
+        + (matches ? " · в пределах порогов" : " · превышен порог")
+        + (index ? `. При обрезке останутся точка №${index + 1} и все последующие.` : "");
+    }
     if (moveMap) focus(points[index], reference);
+  }
+
+  function inspectStart(index) {
+    list.querySelector(".active")?.classList.remove("active");
+    startMode = true;
+    displayFinish();
+    inspect(index);
+  }
+
+  function prepareGuide(previous, limits) {
+    guide.hidden = false;
+    const points = markers().map(marker => marker.options.coordinate);
+    const index = firstMatchingStart(points, times, previous, limits);
+    const [lon, lat, height] = previous;
+    const description = "Предыдущий финиш: " + lat.toFixed(5) + ", " + lon.toFixed(5)
+      + (Number.isFinite(height) ? " · " + Math.round(height) + " м" : "");
+    const note = index < 0 && !compareStart(previous, points[0], limits).matches
+      ? ". В начале трека не найдено точки в пределах порогов. Проверьте оригинал перед дальнейшей обрезкой."
+      : "";
+    get("start-note").textContent = description + note;
+    get("show-start").onclick = () => inspectStart(0);
+    candidate.hidden = index <= 0;
+    if (index > 0) {
+      candidate.textContent = "Первая точка в допуске · №" + (index + 1) + " · " + clock(times[index]);
+      candidate.onclick = () => inspectStart(index);
+    }
   }
 
   async function search(target) {
@@ -58,6 +105,7 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut }) {
       }
       times = markers().map(marker => data.times[marker.options.originalIndex]);
       const previous = data.previous?.coordinate;
+      if (previous) prepareGuide(previous, limits);
       const { issues, checked } = findAnomalies(segments(), times, previous, limits);
       status.textContent = `Проверено переходов: ${checked}. Найдено: ${issues.length}. `
         + (previous ? `Старт сравнили с финишем «${data.previous.name}».` : "Нет предыдущего трека для сравнения старта.");
@@ -71,10 +119,13 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut }) {
         button.addEventListener("click", () => {
           list.querySelector(".active")?.classList.remove("active");
           button.classList.add("active");
+          startMode = !!start;
+          displayFinish();
           inspect(index, start ? previous : markers()[index - 1].options.coordinate);
         });
         list.append(button);
       }
+      if (!target && issues[0]?.start) list.firstElementChild.click();
       if (target) {
         const match = Array.from(list.children).find(button => button.dataset.index === target);
         if (match) {

@@ -1,4 +1,4 @@
-import { anomalyPanel } from "./anomaly-panel.mjs?v=batch-1";
+import { anomalyPanel } from "./anomaly-panel.mjs?v=start-guide-1";
 import { retainedPointIndices } from "./track-simplify.mjs";
 import { createElevationChart } from "./track-elevation.mjs?v=5";
 import { routeSegments, routeGeometry } from "./track-geometry.mjs";
@@ -337,8 +337,26 @@ if (mapElement) {
     }
   };
 
+  const finishPane = map.createPane("finishReference");
+  finishPane.style.zIndex = "625";
+  finishPane.style.pointerEvents = "none";
+  const finishGuide = L.layerGroup().addTo(map);
   const anomalies = editor ? anomalyPanel(editor.querySelector("[data-anomalies]"), {
     markers: () => pointMarkers,
+    showFinish(coordinate, radius) {
+      finishGuide.clearLayers();
+      if (!coordinate) return;
+      const center = [coordinate[1], coordinate[0]];
+      const color = "#7c3aed";
+      L.circle(center, {
+        radius, color, weight: 2, dashArray: "6 5", fillOpacity: 0.06, interactive: false,
+      }).addTo(finishGuide);
+      L.circleMarker(center, {
+        pane: "finishReference", radius: 11, color, weight: 3, fill: false, interactive: false,
+      }).bindTooltip("Предыдущий финиш", {
+        permanent: true, direction: "top", offset: [0, -12], opacity: 0.95,
+      }).addTo(finishGuide);
+    },
     segments,
     focus(marker, reference) {
       clearArea();
@@ -346,6 +364,9 @@ if (mapElement) {
       selectMarker(marker);
       const bounds = L.latLngBounds([marker.getLatLng()]);
       if (reference) bounds.extend([reference[1], reference[0]]);
+      finishGuide.eachLayer(layer => {
+        if (layer instanceof L.Circle) bounds.extend(layer.getBounds());
+      });
       map.fitBounds(bounds, { padding: [40, 40], maxZoom: 18, animate: false });
       elevationChart.focus(marker.options.coordinate);
     },

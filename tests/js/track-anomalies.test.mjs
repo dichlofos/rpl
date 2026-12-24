@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { findAnomalies, defaults } from "../../static/js/track-anomalies.mjs";
+import { findAnomalies, defaults, firstMatchingStart, compareStart } from "../../static/js/track-anomalies.mjs";
 
 const a = [71, 39, 2700];
 const b = [71, 39, 2760];
@@ -23,3 +23,16 @@ assert.equal(findAnomalies([[a, b]], [0, 30000]).issues.length, 0);
 assert.equal(findAnomalies([[a, b]], [0, 30000], null, { ...defaults, climb: 1 }).issues.length, 1);
 assert.equal(findAnomalies([[a, [71.0001, 39, 2725]]], [0, 100]).issues.length, 0);
 console.log("Track anomalies: start, speed, thresholds, missing data and segments passed.");
+
+const camp = [71, 39, 3200];
+const far = [71.01, 39, 3200];
+const high = [71, 39, 4000];
+const near = [71, 39.0001, 3202];
+assert.equal(firstMatchingStart([high, far, near], [0, 1000, 2000], camp), 2);
+assert.equal(firstMatchingStart([far, near], [0, 900001], camp), -1);
+assert.equal(firstMatchingStart([far, near], [0, null], camp), -1);
+assert.equal(firstMatchingStart([near], [0], camp), 0);
+assert.equal(compareStart(camp, near, { ...defaults, startHeight: 1 }).matches, false);
+assert.equal(compareStart(camp, near, { ...defaults, startDistance: 1 }).matches, false);
+assert.equal(compareStart(camp, [71, 39]).height, null);
+assert.equal(compareStart(camp, near).height, 2);
