@@ -9,6 +9,7 @@ test:
 	python manage.py test
 
 test-js:
+	$(JS) tests/js/track-interval.test.mjs
 	$(JS) tests/js/track-anomalies.test.mjs
 	$(JS) tests/js/group-batch.test.mjs
 	$(JS) tests/js/track-simplify.test.mjs

@@ -1,6 +1,6 @@
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from math import isfinite
 from pathlib import Path
@@ -257,8 +257,55 @@ def edit_waypoints(gpx, waypoints):
     gpx.waypoints = result
 
 
+def update_track_points(points, segments, retained, updates):
+    if not isinstance(updates, list):
+        raise InvalidGPX("Неверный список изменений точек.")
+    changed_times = set()
+    seen = set()
+    for change in updates:
+        if not isinstance(change, dict):
+            raise InvalidGPX("Неверные данные точки.")
+        index = change.get("index")
+        if type(index) is not int or index not in retained or index in seen:
+            raise InvalidGPX("Неверный индекс изменённой точки.")
+        seen.add(index)
+        if "time_ms" in change:
+            ms = change["time_ms"]
+            if type(ms) is not int or not -62135596800000 <= ms <= 253402300799999:
+                raise InvalidGPX("Неверное время точки.")
+            points[index].time = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(
+                milliseconds=ms
+            )
+            changed_times.add(index)
+        if "elevation" in change:
+            height = change["elevation"]
+            if type(height) not in (int, float) or not -1e6 < height < 1e6:
+                raise InvalidGPX("Неверная высота точки.")
+            points[index].elevation = height
+
+    offset = 0
+    for segment in segments:
+        previous = None
+        for index in range(offset, offset + len(segment.points)):
+            if index not in retained:
+                continue
+            if previous is not None and (index in changed_times or previous in changed_times):
+                a, b = points[previous].time, points[index].time
+                if a and b and timestamp_milliseconds(a) >= timestamp_milliseconds(b):
+                    raise InvalidGPX("Время точек должно возрастать.")
+            previous = index
+        offset += len(segment.points)
+
+
 def edit_gpx(
-    content, coordinates, start_index=None, end_index=None, retained_indices=None, waypoints=None
+    content,
+    coordinates,
+    start_index=None,
+    end_index=None,
+    retained_indices=None,
+    waypoints=None,
+    *,
+    point_updates=None,
 ):
     """Move and trim GPX track points while preserving their metadata."""
     if not content or UNSAFE_XML.search(content):
@@ -314,6 +361,8 @@ def edit_gpx(
     offset = 0
     retained_count = 0
     retained_set = set(retained_indices)
+    if point_updates is not None and point_updates != []:
+        update_track_points(points, segments, retained_set, point_updates)
     for segment in segments:
         original_length = len(segment.points)
         segment.points = [

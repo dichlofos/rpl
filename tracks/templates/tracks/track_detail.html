@@ -40,6 +40,7 @@
           </button>
         </div>
         <div class="btn-group d-none" role="group" data-area-tools>
+          <button type="button" class="btn btn-sm btn-outline-primary" data-area-interval>Выбрать интервал</button>
           <button class="btn btn-sm btn-outline-danger" type="button" data-editor-action="delete-inside">
             Удалить внутри
           </button>
@@ -50,6 +51,26 @@
         <button class="btn btn-sm btn-primary d-none" type="button" data-editor-action="save">Сохранить</button>
         <button class="btn btn-sm btn-outline-primary d-none" type="button" data-editor-action="add-waypoint">Добавить путевую точку</button>
         <button class="btn btn-sm btn-outline-secondary d-none" type="button" data-editor-action="cancel">Отмена</button>
+        <details class="w-100 border rounded p-2 d-none" data-interval>
+          <summary class="fw-semibold">Редактирование интервала</summary>
+          <p class="small text-secondary my-2">
+            Выберите точку на карте или профиле и отметьте её как начало. Так же отметьте конец.
+            Границы входят в интервал. Время в UTC.
+          </p>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-from disabled>Начало</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-to disabled>Конец</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-clear-range>Сбросить выделение</button>
+          </div>
+          <div class="small my-2" role="status" data-interval-info></div>
+          <button type="button" class="btn btn-sm btn-outline-primary" data-retime disabled>Интерполировать время</button>
+          <button type="button" class="btn btn-sm btn-outline-primary" data-collapse disabled>Свернуть привал</button>
+          <div class="small text-secondary mt-2">
+            Интерполяция распределяет время по расстоянию 2D, включая паузы.
+            Привал заменяется двумя точками в одном месте с исходным временем прихода и ухода.
+            Изменения попадут в GPX после нажатия «Сохранить».
+          </div>
+        </details>
         <details class="w-100 border rounded p-2 d-none" data-anomalies
                  data-url="{% url 'tracks:anomaly-data' track.public_id %}">
           <summary class="fw-semibold">Поиск аномалий</summary>
@@ -181,5 +202,5 @@
 
 {% block scripts %}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="{% static 'js/track-map.js' %}?v=start-guide-1"></script>
+  <script type="module" src="{% static 'js/track-map.js' %}?v=interval-1"></script>
 {% endblock %}

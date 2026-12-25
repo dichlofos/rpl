@@ -1,4 +1,5 @@
-import { anomalyPanel } from "./anomaly-panel.mjs?v=start-guide-1";
+import { anomalyPanel } from "./anomaly-panel.mjs?v=interval-1";
+import { intervalPanel } from "./interval-panel.mjs";
 import { retainedPointIndices } from "./track-simplify.mjs";
 import { createElevationChart } from "./track-elevation.mjs?v=5";
 import { routeSegments, routeGeometry } from "./track-geometry.mjs";
@@ -25,6 +26,10 @@ if (mapElement) {
       radius: 7, color: "#0d6efd", weight: 3, fillColor: "#fff", fillOpacity: 1, interactive: false,
     }).addTo(map);
   }, coordinate => {
+    if (editing) {
+      const marker = pointMarkers.find(m => m.options.coordinate === coordinate);
+      if (marker) selectOnMap(marker);
+    }
     map.panTo([coordinate[1], coordinate[0]], { animate: false });
   });
   let feature;
@@ -149,6 +154,7 @@ if (mapElement) {
 
   const setEditorState = (active) => {
     editing = active;
+    intervals.toggle(active && coordinates().length >= 2);
     anomalies.toggle(active && !!coordinates().length);
     addingWaypoint = false;
     editor.querySelector('[data-editor-action="start"]').classList.toggle("d-none", active);
@@ -165,6 +171,7 @@ if (mapElement) {
   const selectMarker = (marker) => {
     if (selectedMarker) selectedMarker.getElement()?.classList.remove("is-selected");
     selectedMarker = marker;
+    intervals.selection();
     marker.getElement()?.classList.add("is-selected");
     editor.querySelectorAll('[data-editor-action^="trim-"]').forEach((button) => { button.disabled = false; });
     editor.querySelectorAll("[data-trim-tooltip]").forEach((tooltip) => { tooltip.removeAttribute("title"); });
@@ -173,6 +180,7 @@ if (mapElement) {
   const clearMarkerSelection = () => {
     selectedMarker?.getElement()?.classList.remove("is-selected");
     selectedMarker = null;
+    intervals.selection();
     editor.querySelectorAll('[data-editor-action^="trim-"]').forEach((button) => { button.disabled = true; });
     editor.querySelectorAll("[data-trim-tooltip]").forEach((tooltip) => { tooltip.title = trimTooltip; });
   };
@@ -215,6 +223,7 @@ if (mapElement) {
     const nonEmpty = grouped.filter((segment) => segment?.length);
     feature.geometry = routeGeometry(nonEmpty);
     anomalies.reset();
+    intervals.reset();
     editor.querySelector("[data-anomalies]").classList.toggle("d-none", !pointMarkers.length);
     drawTrack();
   };
@@ -383,6 +392,40 @@ if (mapElement) {
     },
   }) : null;
 
+  const intervalLayer = L.layerGroup().addTo(map);
+  const intervals = editor ? intervalPanel(editor, {
+    markers: () => pointMarkers,
+    selected: () => selectedMarker,
+    loadData: anomalies.loadData,
+    highlight(points) {
+      intervalLayer.clearLayers();
+      if (!points.length) return;
+      const style = { color: "#e66800", interactive: false };
+      if (points.length > 1) {
+        L.polyline(points.map(p => p.getLatLng()), { ...style, weight: 7 }).addTo(intervalLayer);
+      }
+      for (const point of new Set([points[0], points.at(-1)])) {
+        L.circleMarker(point.getLatLng(), { ...style, radius: 11, fill: false }).addTo(intervalLayer);
+      }
+    },
+    apply(removed) {
+      const drop = new Set(removed);
+      for (const marker of removed) marker.remove();
+      pointMarkers = pointMarkers.filter(marker => !drop.has(marker));
+      clearMarkerSelection();
+      clearArea();
+      map.closePopup();
+      rebuildGeometry();
+    },
+  }) : null;
+
+  editor?.querySelector("[data-area-interval]").addEventListener("click", () => {
+    if (!areaRectangle) return;
+    const bounds = areaRectangle.getBounds();
+    intervals.area(pointMarkers.filter(marker => bounds.contains(marker.getLatLng())));
+    clearArea();
+  });
+
   const startEditing = () => {
     originalFeature = structuredClone(feature);
     startIndex = 0;
@@ -428,6 +471,9 @@ if (mapElement) {
           end_index: endIndex,
           retained_indices: pointMarkers.map((marker) => marker.options.originalIndex),
           coordinates: pointMarkers.map((marker) => marker.options.coordinate.slice(0, 2)),
+          point_updates: pointMarkers.flatMap(({ options: o }) =>
+            o.changedTime === undefined && o.changedHeight === undefined ? [] :
+              [{ index: o.originalIndex, time_ms: o.changedTime, elevation: o.changedHeight }]),
           waypoints: feature.waypoints,
         }),
       });

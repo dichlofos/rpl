@@ -252,6 +252,7 @@ def track_edit(request, public_id):
             payload.get("end_index"),
             payload.get("retained_indices"),
             payload.get("waypoints"),
+            point_updates=payload.get("point_updates"),
         )
     except (json.JSONDecodeError, AttributeError, InvalidGPX) as exc:
         message = str(exc) if isinstance(exc, InvalidGPX) else "Неверные данные редактирования."

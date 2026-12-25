@@ -88,6 +88,13 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut, sho
     }
   }
 
+  async function loadData() {
+    if (data) return data;
+    const response = await fetch(panel.dataset.url, { cache: "no-store" });
+    if (!response.ok || response.redirected) throw new Error("Не удалось получить время точек.");
+    return response.json();
+  }
+
   async function search(target) {
     reset();
     const limits = readLimits(inputs);
@@ -96,14 +103,10 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut, sho
     scan.disabled = true;
     status.textContent = "Проверяем трек…";
     try {
-      if (!data) {
-        const response = await fetch(panel.dataset.url, { cache: "no-store" });
-        if (!response.ok || response.redirected) throw new Error("Не удалось получить время точек.");
-        const payload = await response.json();
-        if (token !== generation) return;
-        data = payload;
-      }
-      times = markers().map(marker => data.times[marker.options.originalIndex]);
+      const payload = await loadData();
+      if (token !== generation) return;
+      data = payload;
+      times = markers().map(marker => marker.options.changedTime ?? data.times[marker.options.originalIndex]);
       const previous = data.previous?.coordinate;
       if (previous) prepareGuide(previous, limits);
       const { issues, checked } = findAnomalies(segments(), times, previous, limits);
@@ -145,7 +148,7 @@ export function anomalyPanel(panel, { markers, segments, focus, remove, cut, sho
   get("remove").onclick = () => { if (selected >= 0) remove(markers()[selected]); };
   get("cut").onclick = () => { if (selected > 0) cut(markers()[selected]); };
   return {
-    reset,
+    reset, loadData,
     open(query) {
       panel.open = true;
       for (const [key, input] of Object.entries(inputs)) {
