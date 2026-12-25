@@ -1,3 +1,4 @@
+import { displayElevations } from "./elevation-filter.mjs";
 import { anomalyPanel } from "./anomaly-panel.mjs?v=interval-1";
 import { intervalPanel } from "./interval-panel.mjs";
 import { retainedPointIndices } from "./track-simplify.mjs";
@@ -444,10 +445,15 @@ if (mapElement) {
   };
 
   const updateStats = (stats) => {
+    for (const field of ["gain", "loss"]) {
+      const key = `elevation_${field}_m`;
+      const element = document.querySelector(`[data-track-stat="${key}"] [data-gpxpy]`);
+      element.dataset.filtered = stats[key];
+      element.dataset.gpxpy = stats[`gpxpy_${field}_m`];
+    }
+    displayElevations();
     const values = {
       distance_km: `${stats.distance_km.toFixed(1)} км`,
-      elevation_gain_m: `${stats.elevation_gain_m} м`,
-      elevation_loss_m: `${stats.elevation_loss_m} м`,
       duration: stats.duration,
       points_count: stats.points_count,
       waypoints_count: stats.waypoints_count,

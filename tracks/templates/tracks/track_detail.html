@@ -188,10 +188,11 @@
         {% endfor %}
       </ul>
     {% endif %}
+    {% include "tracks/elevation_filter.html" %}
     <dl class="track-stats">
       <div><dt>Дистанция</dt><dd data-track-stat="distance_km">{{ track.distance_km|floatformat:1 }} км</dd></div>
-      <div><dt>Набор</dt><dd data-track-stat="elevation_gain_m">{{ track.elevation_gain_m|floatformat:0 }} м</dd></div>
-      <div><dt>Сброс</dt><dd data-track-stat="elevation_loss_m">{{ track.elevation_loss_m|floatformat:0 }} м</dd></div>
+      <div><dt>Набор</dt><dd data-track-stat="elevation_gain_m">{% include "tracks/elevation_value.html" with filtered=track.elevation_gain_m legacy=track.gpxpy_gain_m only %} м</dd></div>
+      <div><dt>Сброс</dt><dd data-track-stat="elevation_loss_m">{% include "tracks/elevation_value.html" with filtered=track.elevation_loss_m legacy=track.gpxpy_loss_m only %} м</dd></div>
       <div><dt>Продолжительность</dt><dd data-track-stat="duration">{{ track.duration_display }}</dd></div>
       <div><dt>Точек трека</dt><dd data-track-stat="points_count">{{ track.points_count }}</dd></div>
       <div><dt>Путевых точек</dt><dd data-track-stat="waypoints_count">{{ track.waypoints_count }}</dd></div>
@@ -202,5 +203,5 @@
 
 {% block scripts %}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script type="module" src="{% static 'js/track-map.js' %}?v=interval-1"></script>
+  <script type="module" src="{% static 'js/track-map.js' %}?v=elevation-1"></script>
 {% endblock %}

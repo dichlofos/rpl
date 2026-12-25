@@ -16,10 +16,11 @@
 </div>
 {% if group.description %}<div class="text-secondary mb-3">{{ group.description|linebreaksbr }}</div>{% endif %}
 <div class="d-flex flex-wrap gap-3 mb-3">
+  {% include "tracks/elevation_filter.html" %}
   <span>Треков: <strong>{{ entries|length }}</strong></span>
   <span>Дистанция: <strong>{{ distance_km|floatformat:1 }} км</strong></span>
-  <span>Набор: <strong>{{ elevation_gain_m|floatformat:0 }} м</strong></span>
-  <span>Сброс: <strong>{{ elevation_loss_m|floatformat:0 }} м</strong></span>
+  <span>Набор: <strong>{% include "tracks/elevation_value.html" with filtered=elevation_gain_m legacy=gpxpy_gain_m only %} м</strong></span>
+  <span>Сброс: <strong>{% include "tracks/elevation_value.html" with filtered=elevation_loss_m legacy=gpxpy_loss_m only %} м</strong></span>
 </div>
 {% if entries %}
   {% if can_edit %}
@@ -50,7 +51,7 @@
         </label>
         <div class="flex-grow-1">
           <a href="{{ entry.track.get_absolute_url }}">{{ entry.track.name }}</a>
-          <span class="small text-secondary ms-2">{{ entry.track.distance_km|floatformat:1 }} км · {{ entry.track.elevation_gain_m|floatformat:0 }} м ↑</span>
+          <span class="small text-secondary ms-2">{{ entry.track.distance_km|floatformat:1 }} км · {% include "tracks/elevation_value.html" with filtered=entry.track.elevation_gain_m legacy=entry.track.gpxpy_gain_m only %} м ↑ · {% include "tracks/elevation_value.html" with filtered=entry.track.elevation_loss_m legacy=entry.track.gpxpy_loss_m only %} м ↓</span>
         </div>
         <button type="button" class="btn btn-sm btn-outline-secondary" data-track-focus disabled>На карте</button>
         {% if can_edit %}

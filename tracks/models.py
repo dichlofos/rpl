@@ -53,6 +53,8 @@ class Track(models.Model):
     distance_m = models.FloatField("дистанция, м", default=0, editable=False)
     elevation_gain_m = models.FloatField("набор высоты, м", default=0, editable=False)
     elevation_loss_m = models.FloatField("сброс высоты, м", default=0, editable=False)
+    gpxpy_gain_m = models.FloatField("набор по gpxpy, м", default=0, editable=False)
+    gpxpy_loss_m = models.FloatField("сброс по gpxpy, м", default=0, editable=False)
     min_elevation_m = models.FloatField("минимальная высота, м", null=True, editable=False)
     max_elevation_m = models.FloatField("максимальная высота, м", null=True, editable=False)
     points_count = models.PositiveIntegerField("точек", default=0, editable=False)
@@ -111,6 +113,8 @@ class Track(models.Model):
             "distance_m",
             "elevation_gain_m",
             "elevation_loss_m",
+            "gpxpy_gain_m",
+            "gpxpy_loss_m",
             "min_elevation_m",
             "max_elevation_m",
             "points_count",

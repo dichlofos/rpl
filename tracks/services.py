@@ -8,6 +8,8 @@ from xml.etree import ElementTree
 
 import gpxpy
 
+from .elevation import elevation_totals
+
 MAX_GPX_SIZE = 10 * 1024 * 1024
 UNSAFE_XML = re.compile(rb"<!\s*(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 
@@ -23,6 +25,8 @@ class ParsedTrack:
     distance_m: float
     elevation_gain_m: float
     elevation_loss_m: float
+    gpxpy_gain_m: float
+    gpxpy_loss_m: float
     min_elevation_m: float | None
     max_elevation_m: float | None
     points_count: int
@@ -134,6 +138,7 @@ def parse_gpx(content, filename="track.gpx"):
         validate_coordinate(point[:2])
     latitudes = [point[1] for point in bounds_points]
     longitudes = [point[0] for point in bounds_points]
+    gain, loss = elevation_totals(segments)
     uphill, downhill = gpx.get_uphill_downhill()
     started_at = min(times) if times else None
     finished_at = max(times) if times else None
@@ -150,8 +155,10 @@ def parse_gpx(content, filename="track.gpx"):
             "waypoints": waypoints,
         },
         distance_m=gpx.length_3d() or gpx.length_2d(),
-        elevation_gain_m=uphill or 0,
-        elevation_loss_m=downhill or 0,
+        elevation_gain_m=gain,
+        elevation_loss_m=loss,
+        gpxpy_gain_m=uphill or 0,
+        gpxpy_loss_m=downhill or 0,
         min_elevation_m=min(elevations) if elevations else None,
         max_elevation_m=max(elevations) if elevations else None,
         points_count=len(all_coordinates),

@@ -55,6 +55,8 @@ def render_group(request, group, form=None):
             else None,
             "distance_km": sum(entry["track"].distance_m for entry in entries) / 1000,
             "elevation_gain_m": sum(entry["track"].elevation_gain_m for entry in entries),
+            "gpxpy_gain_m": sum(entry["track"].gpxpy_gain_m for entry in entries),
+            "gpxpy_loss_m": sum(entry["track"].gpxpy_loss_m for entry in entries),
             "elevation_loss_m": sum(entry["track"].elevation_loss_m for entry in entries),
             "tile_url": settings.OSM_TILE_URL,
             "tile_attribution": settings.OSM_ATTRIBUTION,

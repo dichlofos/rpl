@@ -1,0 +1,6 @@
+{% load static %}
+<label class="form-check form-switch small mb-2" title="Включено — медиана трёх точек и учёт разворотов больше 10 м. Выключено — прежний расчёт gpxpy.">
+  <input type="checkbox" class="form-check-input" role="switch" data-elevation-filter checked>
+  Фильтр набора и сброса (10 м)
+</label>
+<script type="module" src="{% static 'js/elevation-filter.mjs' %}"></script>
