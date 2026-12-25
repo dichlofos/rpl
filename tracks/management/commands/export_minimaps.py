@@ -10,7 +10,7 @@ from tracks.services import line_segments
 
 
 class Command(BaseCommand):
-    help = "Export OpenTopoMap PNG cards for a track, a group or a JSON snapshot."
+    help = "Export OpenTopoMap PNG or JPEG cards for a track, a group or a JSON snapshot."
     requires_system_checks = ()
 
     def add_arguments(self, parser):
@@ -21,16 +21,24 @@ class Command(BaseCommand):
         parser.add_argument("--output", type=Path, required=True, help="Output directory")
         parser.add_argument("--offline", action="store_true", help="Only use cached tiles")
         parser.add_argument("--cache-dir", type=Path)
+        parser.add_argument(
+            "--jpeg",
+            action="store_true",
+            help="JPEG 1000 px for --track or --group (default PNG 1400 px)",
+        )
         parser.add_argument("--zoom", type=int, choices=range(1, 18))
 
     def specs(self, options):
         if options["input"]:
+            if options["jpeg"]:
+                raise CommandError("With --input, use .jpg filenames in JSON instead of --jpeg")
             source = options["input"]
             specs = json.load(sys.stdin) if source == "-" else json.loads(Path(source).read_text())
             if not isinstance(specs, dict):
                 raise CommandError("Expected a mapping of PNG names to map specs")
             yield from specs.items()
             return
+        extension = "jpg" if options["jpeg"] else "png"
         tracks = Track.objects.filter(deleted_at__isnull=True)
         if options["track"]:
             tracks = tracks.filter(public_id=options["track"])
@@ -42,7 +50,7 @@ class Command(BaseCommand):
         for track in tracks.only("geojson", "public_id").iterator(chunk_size=16):
             segments = line_segments(track.geojson.get("geometry"))
             if segments:
-                yield f"{track.public_id}.png", {"segments": segments}
+                yield f"{track.public_id}.{extension}", {"segments": segments}
 
     def handle(self, *args, **options):
         try:
@@ -54,7 +62,7 @@ class Command(BaseCommand):
         try:
             directory.mkdir(parents=True, exist_ok=True)
             for name, spec in self.specs(options):
-                if Path(name).name != name or not name.endswith(".png"):
+                if Path(name).name != name or not name.endswith((".png", ".jpg", ".jpeg")):
                     raise CommandError(f"Invalid output name: {name}")
                 if not isinstance(spec, dict) or spec.keys() - {
                     "segments",

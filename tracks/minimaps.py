@@ -3,6 +3,7 @@
 import io
 import math
 import os
+import sys
 import tempfile
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -187,4 +188,21 @@ def draw(path, segments, *, markers=None, zoom=None, bounds=None, cache=CACHE, o
         14,
         0.5,
     )
-    surface.write_to_png(str(path))
+    if path.suffix in (".jpg", ".jpeg"):
+        from PIL import Image
+
+        surface.flush()
+        # Cairo RGB24 stores native-endian 32-bit words with an unused byte.
+        mode = "BGRX" if sys.byteorder == "little" else "XRGB"
+        image = Image.frombytes(
+            "RGB",
+            (surface.get_width(), surface.get_height()),
+            bytes(surface.get_data()),
+            "raw",
+            mode,
+            surface.get_stride(),
+        )
+        image = image.resize((1000, round(1000 * height / WIDTH)), Image.Resampling.LANCZOS)
+        image.save(path, quality=88, subsampling=0, optimize=True)
+    else:
+        surface.write_to_png(str(path))

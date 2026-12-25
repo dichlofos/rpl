@@ -61,6 +61,19 @@ class MinimapTests(TestCase):
             fetch.reset_mock()
             self.export("--track", str(track.public_id), "--offline")
             self.assertEqual(path.read_bytes(), first)
+            from PIL import Image, JpegImagePlugin
+
+            self.export("--track", str(track.public_id), "--offline", "--jpeg")
+            with Image.open(path.with_suffix(".jpg")) as image:
+                self.assertEqual(image.format, "JPEG")
+                self.assertEqual(image.width, 1000)
+                self.assertEqual(JpegImagePlugin.get_sampling(image), 0)
+            spec = {"card.jpg": {"segments": [track.geojson["geometry"]["coordinates"]]}}
+            with patch("sys.stdin", io.StringIO(json.dumps(spec))):
+                self.export("--input", "-", "--offline")
+            self.assertEqual(
+                (self.out / "card.jpg").read_bytes(), path.with_suffix(".jpg").read_bytes()
+            )
             fetch.assert_not_called()
 
     def test_snapshot_offline_and_invalid_name(self):
